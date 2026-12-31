@@ -1,0 +1,399 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function windowMinimize(): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().minimize();
+}
+
+export async function windowToggleMaximize(): Promise<boolean> {
+  if (!isTauri()) return false;
+  const win = getCurrentWindow();
+  await win.toggleMaximize();
+  return win.isMaximized();
+}
+
+export async function windowIsMaximized(): Promise<boolean> {
+  if (!isTauri()) return false;
+  return getCurrentWindow().isMaximized();
+}
+
+export async function windowClose(): Promise<void> {
+  if (!isTauri()) return;
+  await getCurrentWindow().close();
+}
+
+export async function setMinimizeToTray(enabled: boolean): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("set_minimize_to_tray", { enabled });
+}
+
+export async function openExternal(url: string): Promise<void> {
+  if (isTauri()) {
+    await openUrl(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export async function pickExecutableFile(defaultPath?: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const selected = await openDialog({
+    multiple: false,
+    directory: false,
+    defaultPath,
+    filters: [
+      {
+        name: "Exécutable de jeu",
+        extensions: ["exe", "lnk", "bat", "cmd"],
+      },
+    ],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function pickDirectory(defaultPath?: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const selected = await openDialog({
+    multiple: false,
+    directory: true,
+    defaultPath,
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export interface NativeSourceFetchResult {
+  status: number;
+  body: string;
+  etag?: string | null;
+  lastModified?: string | null;
+  byteSize: number;
+}
+
+export async function netFetchSteamStore(pathAndQuery: string): Promise<string> {
+  return invoke<string>("net_fetch_steam_store", { pathAndQuery });
+}
+
+export async function netFetchSteamSpy(query: string): Promise<string> {
+  return invoke<string>("net_fetch_steamspy", { query });
+}
+
+export async function netFetchSourceJson(
+  url: string,
+  options?: { etag?: string; lastModified?: string }
+): Promise<NativeSourceFetchResult> {
+  return invoke<NativeSourceFetchResult>("net_fetch_source_json", {
+    url,
+    etag: options?.etag ?? null,
+    lastModified: options?.lastModified ?? null,
+  });
+}
+
+export interface DbBootstrapPayload<TGame, TDownload, TSettings, TDebrid> {
+  games: TGame[];
+  downloads: TDownload[];
+  settings: TSettings | null;
+  debridAccounts: TDebrid[];
+}
+
+export async function dbLoadBootstrap<TGame, TDownload, TSettings, TDebrid>(): Promise<
+  DbBootstrapPayload<TGame, TDownload, TSettings, TDebrid> | null
+> {
+  if (!isTauri()) return null;
+  return invoke("db_load_bootstrap");
+}
+
+export async function dbUpsertGame<TGame>(game: TGame): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("db_upsert_game", { game });
+}
+
+export async function dbDeleteGame(gameId: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("db_delete_game", { gameId });
+}
+
+export async function dbSaveSettings<TSettings>(settings: TSettings): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("db_save_settings", { settings });
+}
+
+export async function dbSaveDebridAccount<TDebrid>(account: TDebrid): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("db_save_debrid_account", { account });
+}
+
+export async function dbSaveDownloads<TDownload>(downloads: TDownload[]): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("db_save_downloads", { downloads });
+}
+
+export type LauncherSource = "steam" | "gog" | "epic" | "riot" | "ubisoft" | "ea";
+
+export interface DetectedGame {
+  title: string;
+  installPath: string;
+  exePath: string;
+  diskSizeBytes: number;
+  source?: LauncherSource | "local";
+  steamAppId?: number;
+  launchUri?: string;
+}
+
+export interface LaunchGameRequest {
+  gameId: string;
+  exePath?: string;
+  installPath?: string;
+  source?: string;
+  steamAppId?: number;
+  launchUri?: string;
+  title?: string;
+}
+
+export interface GameStoppedPayload {
+  gameId: string;
+  playtimeMinutes: number;
+  lastPlayed: string;
+  weeklyActivity: Array<{ day: string; minutes: number }>;
+}
+
+export async function nativeLaunchGame(req: LaunchGameRequest): Promise<number> {
+  return invoke<number>("launch_game", { req });
+}
+
+export async function nativeStopGame(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("stop_game");
+}
+
+export async function nativeUninstallGame(
+  gameId: string,
+  installPath: string | undefined,
+  deleteFiles: boolean
+): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("uninstall_game", {
+    gameId,
+    installPath: installPath ?? null,
+    deleteFiles,
+  });
+}
+
+export async function nativeScanGamesFolder(folderPath: string): Promise<DetectedGame[]> {
+  return invoke<DetectedGame[]>("scan_games_folder", { folderPath });
+}
+
+export interface ScanProgressPayload {
+  percent: number;
+  current: number;
+  total: number;
+  label: string;
+  foundCount: number;
+}
+
+export async function nativeScanLauncherGames(
+  launcher: LauncherSource | "all"
+): Promise<DetectedGame[]> {
+  return invoke<DetectedGame[]>("scan_launcher_games", { launcher });
+}
+
+export async function onScanProgress(
+  cb: (payload: ScanProgressPayload) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  return listen<ScanProgressPayload>("gmcl://scan-progress", (e) => cb(e.payload));
+}
+
+export async function onGameStopped(
+  cb: (payload: GameStoppedPayload) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  return listen<GameStoppedPayload>("gmcl://game-stopped", (e) => cb(e.payload));
+}
+
+export async function onTrayPauseAll(cb: () => void): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  return listen("gmcl://tray-pause-all", () => cb());
+}
+
+export interface DebridTestResult {
+  connected: boolean;
+  planLabel: string;
+  username?: string | null;
+  error?: string | null;
+}
+
+export interface ResolvedDirectLink {
+  url: string;
+  filename?: string | null;
+  fileSize?: number | null;
+}
+
+export async function nativeDebridTestAccount(
+  providerId: string,
+  apiKey: string
+): Promise<DebridTestResult> {
+  return invoke<DebridTestResult>("debrid_test_account", { providerId, apiKey });
+}
+
+export async function nativeDebridResolveRelease(
+  providerId: string,
+  uri: string,
+  apiKey?: string
+): Promise<ResolvedDirectLink[]> {
+  return invoke<ResolvedDirectLink[]>("debrid_resolve_release", {
+    providerId,
+    uri,
+    apiKey: apiKey ?? null,
+  });
+}
+
+export interface NativeStartDownloadRequest {
+  gameId: string;
+  gameTitle: string;
+  coverUrl: string;
+  releaseTitle: string;
+  sourceName: string;
+  uri: string;
+  protocol: string;
+  totalBytes: number;
+  destinationDir: string;
+  debridProviderId?: string | null;
+  debridApiKey?: string | null;
+  aria2Connections: number;
+  speedLimitMbps: number;
+  autoExtract: boolean;
+  deleteArchiveAfterExtract: boolean;
+}
+
+export interface NativeDownloadsTickPayload<TDownload> {
+  downloads: TDownload[];
+  totalSpeedMbps: number;
+}
+
+export interface NativeDownloadCompletedPayload {
+  gameId: string;
+  installPath: string;
+  exePath?: string | null;
+  diskSizeBytes: number;
+  sourceName: string;
+}
+
+export async function nativeDownloadStart<TDownload>(
+  req: NativeStartDownloadRequest
+): Promise<TDownload> {
+  return invoke<TDownload>("download_start", { req });
+}
+
+export async function nativeDownloadTogglePause(downloadId: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("download_toggle_pause", { downloadId });
+}
+
+export async function nativeDownloadCancel(downloadId: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("download_cancel", { downloadId });
+}
+
+export async function onDownloadsTick<TDownload>(
+  cb: (payload: NativeDownloadsTickPayload<TDownload>) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  return listen<NativeDownloadsTickPayload<TDownload>>("gmcl://downloads-tick", (e) =>
+    cb(e.payload)
+  );
+}
+
+export async function onDownloadCompleted(
+  cb: (payload: NativeDownloadCompletedPayload) => void
+): Promise<UnlistenFn | null> {
+  if (!isTauri()) return null;
+  return listen<NativeDownloadCompletedPayload>("gmcl://download-completed", (e) =>
+    cb(e.payload)
+  );
+}
+
+export interface DiskSpaceInfo {
+  freeBytes: number;
+  totalBytes: number;
+}
+
+export async function nativeGetDiskSpace(
+  path: string
+): Promise<DiskSpaceInfo | null> {
+  if (!isTauri()) {
+    // Données disque simulées pour le dev navigateur
+    return {
+      totalBytes: 1_000_000_000_000,
+      freeBytes: 143_000_000_000,
+    };
+  }
+  try {
+    return await invoke<DiskSpaceInfo>("get_disk_space", { path });
+  } catch {
+    return null;
+  }
+}
+
+export interface FpsMonitorStatus {
+  presentmonFound: boolean;
+  hasEtwPermission: boolean;
+  isRunning: boolean;
+  activeGameSession: boolean;
+}
+
+export interface FpsOverlayConfigPayload {
+  enabled: boolean;
+  scope: "gmcl" | "all";
+  mode: "minimal" | "detailed";
+  position: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  highContrast: boolean;
+  showBackground: boolean;
+  textColor: string;
+  fontSize: "sm" | "md" | "lg";
+  opacity: number;
+  hotkeyEnabled: boolean;
+}
+
+export async function nativeFpsGetStatus(): Promise<FpsMonitorStatus | null> {
+  if (!isTauri()) {
+    return {
+      presentmonFound: true,
+      hasEtwPermission: true,
+      isRunning: false,
+      activeGameSession: false,
+    };
+  }
+  try {
+    return await invoke<FpsMonitorStatus>("fps_get_status");
+  } catch {
+    return null;
+  }
+}
+
+export async function nativeFpsUpdateConfig(
+  config: FpsOverlayConfigPayload
+): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("fps_update_config", { config });
+}
+
+export async function nativeFpsGrantEtwPermission(): Promise<string> {
+  if (!isTauri()) return "Mode navigateur : aucune action effectuée.";
+  return invoke<string>("fps_grant_etw_permission");
+}
+
+export async function nativeFpsPreviewOverlay(): Promise<void> {
+  if (!isTauri()) {
+    window.dispatchEvent(new CustomEvent("gmcl:dev-fps-preview"));
+    return;
+  }
+  await invoke("fps_preview_overlay");
+}

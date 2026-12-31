@@ -1,0 +1,743 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root,
+  html[data-font="geist"] {
+    --gmcl-font-sans: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    letter-spacing: -0.011em;
+  }
+
+  html[data-font="inter"] {
+    --gmcl-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    letter-spacing: -0.011em;
+  }
+
+  html[data-font="system"] {
+    --gmcl-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif;
+    letter-spacing: 0;
+  }
+
+  html {
+    font-family: var(--gmcl-font-sans);
+    font-size: 16px;
+  }
+
+  /* Écrans 2K / QHD (2560x1440) et 4K : zoom natif 1.25x */
+  @media (min-width: 1980px) {
+    html {
+      font-size: 125%;
+    }
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+   3 STYLES MODERNES DE CARTES (pilotés par [data-card-style="linear|bezel|tonal"])
+   + Recoloration dynamique complète par le thème actif (--gmcl-card-*)
+   ============================================================================ */
+
+.surface-card {
+  position: relative;
+}
+
+/* Liseré supérieur ultra-fin (1px) pour les thèmes bicolores et tricolores */
+[data-has-accent-bar="true"][data-card-style="linear"] .surface-card::before,
+[data-has-accent-bar="true"][data-card-style="bezel"] .surface-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--gmcl-card-accent-bar, none);
+  opacity: 0.65;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 1. LINEAR / RAYCAST : Arête supérieure éclairée (specular top-light), sans trait dur */
+.dark[data-card-style="linear"] .surface-card,
+.dark [data-card-style="linear"] .surface-card {
+  background: var(--gmcl-card-top, linear-gradient(180deg, rgba(23, 30, 43, 0.95) 0%, rgba(15, 20, 29, 0.98) 100%));
+  background-color: var(--gmcl-card-bottom, #0f141d);
+  border: 0 !important;
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 0 var(--gmcl-card-spec, rgba(196, 218, 240, 0.13)),
+    0 0 0 1px var(--gmcl-card-ring, rgba(255, 255, 255, 0.04)),
+    0 12px 28px -12px rgba(0, 0, 0, 0.6);
+}
+
+.light[data-card-style="linear"] .surface-card,
+.light [data-card-style="linear"] .surface-card {
+  background: var(--gmcl-card-top, linear-gradient(180deg, #ffffff 0%, #f9fbfd 100%));
+  background-color: var(--gmcl-card-bottom, #ffffff);
+  border: 0 !important;
+  border-radius: 16px;
+  box-shadow:
+    inset 0 1px 0 0 var(--gmcl-card-spec, #ffffff),
+    0 0 0 1px var(--gmcl-card-ring, rgba(15, 23, 42, 0.055)),
+    0 10px 24px -10px rgba(15, 23, 42, 0.07);
+}
+
+/* 2. VERCEL / DUB : Double biseau encastré (sunken outer channel + inner lip) */
+.dark[data-card-style="bezel"] .surface-card,
+.dark [data-card-style="bezel"] .surface-card {
+  background-color: var(--gmcl-card-bezel-bg, #121722);
+  border: 3px solid var(--gmcl-card-bezel-border, #0b0e15) !important;
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px var(--gmcl-card-ring, rgba(148, 163, 184, 0.1)),
+    inset 0 1px 0 0 var(--gmcl-card-spec, rgba(255, 255, 255, 0.07)),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.035),
+    0 8px 20px -8px rgba(0, 0, 0, 0.5);
+}
+
+.light[data-card-style="bezel"] .surface-card,
+.light [data-card-style="bezel"] .surface-card {
+  background-color: var(--gmcl-card-bezel-bg, #ffffff);
+  border: 3px solid var(--gmcl-card-bezel-border, #e7edf5) !important;
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 1px var(--gmcl-card-ring, rgba(15, 23, 42, 0.075)),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    0 6px 16px -6px rgba(15, 23, 42, 0.06);
+}
+
+/* 3. APPLE / STRIPE : Surfaces tonales pures sans aucun contour (borderless tonal) */
+.dark[data-card-style="tonal"] .surface-card,
+.dark [data-card-style="tonal"] .surface-card {
+  background-color: var(--gmcl-card-bottom, #131926);
+  border: 0 !important;
+  border-radius: 20px;
+  box-shadow: none !important;
+}
+
+.light[data-card-style="tonal"] .surface-card,
+.light [data-card-style="tonal"] .surface-card {
+  background-color: var(--gmcl-card-bottom, #ffffff);
+  border: 0 !important;
+  border-radius: 20px;
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.03) !important;
+}
+
+/* Sous-cartes (dans les pop-ups centrales et encarts) */
+.dark .surface-subcard {
+  background-color: var(--gmcl-subcard-bg, rgba(255, 255, 255, 0.03));
+  border: 0 !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+.light .surface-subcard {
+  background-color: var(--gmcl-subcard-bg, #f1f5f9);
+  border: 0 !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Teinte dynamique des icônes Phosphor selon le thème de couleur actif */
+.accent-icon {
+  color: var(--gmcl-accent, #7d9ec0);
+}
+
+/* ============================================================================
+   THÈMES SPLIT NOIR & BLANC (Contraste inversé intelligent)
+   ============================================================================ */
+
+/* 1. Chrome (Titlebar + Sidebar) noir mat sur espace principal blanc (Studio Split) */
+[data-split-chrome="dark-chrome"] .gmcl-chrome {
+  background-color: #09090b !important;
+  color: #f4f4f5 !important;
+  border-color: rgba(255, 255, 255, 0.1) !important;
+  --heroui-background: 240 10% 4%;
+  --heroui-foreground: 240 5% 96%;
+  --heroui-content1: 240 6% 11%;
+  --heroui-content2: 240 5% 16%;
+  --heroui-content3: 240 5% 22%;
+  --heroui-default-50: 240 6% 11%;
+  --heroui-default-100: 240 5% 15%;
+  --heroui-default-200: 240 5% 20%;
+  --heroui-default-300: 240 5% 28%;
+  --heroui-default-400: 240 5% 56%;
+  --heroui-default-500: 240 5% 70%;
+  --heroui-default-600: 240 5% 84%;
+  --heroui-default: 240 5% 20%;
+  --heroui-primary: 0 0% 98%;
+  --heroui-primary-500: 0 0% 98%;
+  --heroui-primary-600: 0 0% 85%;
+  --heroui-primary-foreground: 0 0% 5%;
+  --gmcl-accent: #f4f4f5;
+  --gmcl-card-top: #141417;
+  --gmcl-card-bottom: #111114;
+  --gmcl-card-bezel-bg: #141417;
+  --gmcl-card-bezel-border: #050506;
+  --gmcl-card-spec: rgba(255, 255, 255, 0.14);
+  --gmcl-card-ring: rgba(255, 255, 255, 0.1);
+  --gmcl-subcard-bg: rgba(255, 255, 255, 0.06);
+}
+
+/* 2. Cartes blanches sur fond noir (Swiss Noir Dark) */
+[data-card-invert="light-cards"] .surface-card {
+  color: #09090b;
+  --heroui-foreground: 240 10% 4%;
+  --heroui-default-400: 240 5% 44%;
+  --heroui-default-500: 240 5% 34%;
+  --heroui-default-600: 240 6% 20%;
+  --heroui-default-50: 240 5% 96%;
+  --heroui-default-100: 240 5% 92%;
+  --heroui-default-200: 240 5% 86%;
+  --heroui-default-300: 240 5% 78%;
+  --heroui-default: 240 5% 88%;
+  --heroui-content1: 0 0% 100%;
+  --heroui-content2: 240 5% 92%;
+  --heroui-content3: 240 5% 86%;
+  --heroui-primary: 240 10% 6%;
+  --heroui-primary-500: 240 10% 6%;
+  --heroui-primary-600: 240 6% 18%;
+  --heroui-primary-foreground: 0 0% 100%;
+  --gmcl-accent: #18181b;
+  --gmcl-bg-rgb: 248, 248, 249;
+}
+
+/* 3. Cartes noires sur fond blanc (Swiss Noir Light & Studio Split Light) */
+[data-card-invert="dark-cards"] .surface-card {
+  color: #f4f4f5;
+  --heroui-foreground: 240 5% 96%;
+  --heroui-default-400: 240 5% 58%;
+  --heroui-default-500: 240 5% 68%;
+  --heroui-default-600: 240 5% 82%;
+  --heroui-default-50: 240 6% 10%;
+  --heroui-default-100: 240 6% 15%;
+  --heroui-default-200: 240 5% 21%;
+  --heroui-default-300: 240 5% 28%;
+  --heroui-default: 240 5% 21%;
+  --heroui-content1: 240 6% 9%;
+  --heroui-content2: 240 6% 15%;
+  --heroui-content3: 240 5% 21%;
+  --heroui-primary: 0 0% 98%;
+  --heroui-primary-500: 0 0% 98%;
+  --heroui-primary-600: 0 0% 86%;
+  --heroui-primary-foreground: 0 0% 5%;
+  --gmcl-accent: #f4f4f5;
+  --gmcl-bg-rgb: 17, 17, 19;
+}
+
+[data-card-invert="light-cards"] .surface-card .surface-subcard {
+  background-color: #ececef !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.85) !important;
+}
+
+[data-card-invert="dark-cards"] .surface-card .surface-subcard {
+  background-color: rgba(255, 255, 255, 0.065) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Fondu immersif maîtrisé pour bannières de jeu */
+.dark .hero-vignette {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(var(--gmcl-bg-rgb, 9, 11, 15), 0.94) 0%,
+      rgba(var(--gmcl-bg-rgb, 9, 11, 15), 0.72) 45%,
+      rgba(var(--gmcl-bg-rgb, 9, 11, 15), 0.25) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(var(--gmcl-bg-rgb, 9, 11, 15), 0.15) 0%,
+      rgba(var(--gmcl-bg-rgb, 9, 11, 15), 0.65) 70%,
+      rgb(var(--gmcl-bg-rgb, 9, 11, 15)) 100%
+    );
+}
+
+.light .hero-vignette {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(var(--gmcl-bg-rgb, 243, 246, 250), 0.96) 0%,
+      rgba(var(--gmcl-bg-rgb, 243, 246, 250), 0.78) 48%,
+      rgba(var(--gmcl-bg-rgb, 243, 246, 250), 0.2) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(var(--gmcl-bg-rgb, 243, 246, 250), 0.12) 0%,
+      rgba(var(--gmcl-bg-rgb, 243, 246, 250), 0.72) 72%,
+      rgb(var(--gmcl-bg-rgb, 243, 246, 250)) 100%
+    );
+}
+
+/* Scrollbar fine synchronisée au thème */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--gmcl-accent, #6c8db0) 35%, transparent);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--gmcl-accent, #6c8db0) 60%, transparent);
+}
+
+@keyframes play-triangle-blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.15;
+  }
+}
+
+.play-triangle-blink {
+  animation: play-triangle-blink 1.4s ease-in-out infinite;
+}
+
+/* ============================================================================
+   6 STYLES MODERNES DE SÉPARATEURS (pilotés par [data-divider-style="..."])
+   ============================================================================ */
+
+/* Reset de base pour éviter toute fuite dans les aperçus du DevMenu */
+[data-divider-style] .gmcl-titlebar::after,
+[data-divider-style] .gmcl-sidebar::after,
+[data-divider-style] .gmcl-sidebar-sep::before,
+[data-divider-style] .gmcl-canvas::before {
+  content: none;
+}
+
+[data-divider-style] .gmcl-canvas {
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+[data-divider-style="default"] .gmcl-titlebar,
+[data-divider-style="default"] .gmcl-sidebar,
+[data-divider-style="default"] .gmcl-sidebar-sep,
+[data-divider-style="default"] .gmcl-main {
+  box-shadow: none;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* 1. FLOATING CANVAS — Signature Gmcl (adaptatif thème actif + cardStyle linear/bezel/tonal) */
+.dark[data-divider-style="canvas"] .gmcl-shell,
+.dark [data-divider-style="canvas"].gmcl-shell {
+  background-color: color-mix(in srgb, rgb(var(--gmcl-bg-rgb, 9, 11, 15)) 66%, #000000) !important;
+  background-image: radial-gradient(
+    420px circle at 0% 0%,
+    color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 7%, transparent),
+    transparent 70%
+  );
+}
+
+.light[data-divider-style="canvas"] .gmcl-shell,
+.light [data-divider-style="canvas"].gmcl-shell {
+  background-color: color-mix(in srgb, rgb(var(--gmcl-bg-rgb, 243, 246, 250)) 91%, #0f172a) !important;
+  background-image: radial-gradient(
+    420px circle at 0% 0%,
+    color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 6%, transparent),
+    transparent 70%
+  );
+}
+
+/* Respect du thème Studio Split (chrome noir mat sur canvas blanc) */
+[data-split-chrome="dark-chrome"][data-divider-style="canvas"] .gmcl-shell {
+  background-color: #09090b !important;
+  background-image: none;
+}
+
+[data-divider-style="canvas"] .gmcl-titlebar,
+[data-divider-style="canvas"] .gmcl-sidebar {
+  border: 0 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Séparateur discret de bas de sidebar : fondu teinté au thème actif */
+[data-divider-style="canvas"] .gmcl-sidebar-sep {
+  position: relative;
+  border-top: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-divider-style="canvas"] .gmcl-sidebar-sep::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 20%, transparent) 30%,
+    color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 20%, transparent) 70%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+[data-divider-style="canvas"] .gmcl-inline-sep {
+  background: color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 22%, transparent);
+}
+
+/* Base du panneau flottant (.gmcl-canvas) : clip propre de la scrollbar et des bannières */
+.dark[data-divider-style="canvas"] .gmcl-canvas,
+.dark [data-divider-style="canvas"] .gmcl-canvas {
+  background-color: rgb(var(--gmcl-bg-rgb, 9, 11, 15));
+  background-image: radial-gradient(
+    680px 180px at 50% 0%,
+    color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 5.5%, transparent),
+    transparent 75%
+  );
+  border-radius: 16px;
+  margin: 0 8px 8px 0;
+  box-shadow:
+    inset 0 1px 0 0 var(--gmcl-card-spec, rgba(196, 218, 240, 0.13)),
+    0 0 0 1px color-mix(in srgb, var(--gmcl-card-ring, rgba(255, 255, 255, 0.08)) 85%, transparent),
+    0 12px 32px -16px rgba(0, 0, 0, 0.72);
+  transition: border-radius 200ms ease, box-shadow 200ms ease;
+}
+
+.light[data-divider-style="canvas"] .gmcl-canvas,
+.light [data-divider-style="canvas"] .gmcl-canvas {
+  background-color: rgb(var(--gmcl-bg-rgb, 243, 246, 250));
+  background-image: radial-gradient(
+    680px 180px at 50% 0%,
+    color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 4.5%, transparent),
+    transparent 75%
+  );
+  border-radius: 16px;
+  margin: 0 8px 8px 0;
+  box-shadow:
+    inset 0 1px 0 0 var(--gmcl-card-spec, #ffffff),
+    0 0 0 1px color-mix(in srgb, var(--gmcl-card-ring, rgba(15, 23, 42, 0.07)) 90%, transparent),
+    0 10px 26px -14px rgba(15, 23, 42, 0.12);
+  transition: border-radius 200ms ease, box-shadow 200ms ease;
+}
+
+/* Liseré supérieur 1px sur les thèmes bicolores & tricolores (comme .surface-card) */
+[data-has-accent-bar="true"][data-divider-style="canvas"][data-card-style="linear"] .gmcl-canvas::before,
+[data-has-accent-bar="true"][data-divider-style="canvas"][data-card-style="bezel"] .gmcl-canvas::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 24px;
+  right: 24px;
+  height: 1px;
+  background: var(--gmcl-card-accent-bar, none);
+  opacity: 0.7;
+  pointer-events: none;
+  z-index: 30;
+}
+
+/* Adaptation au cardStyle "bezel" (double biseau encastré) */
+.dark[data-divider-style="canvas"][data-card-style="bezel"] .gmcl-canvas {
+  border-radius: 18px;
+  border: 3px solid var(--gmcl-card-bezel-border, #0b0e15);
+  box-shadow:
+    0 0 0 1px var(--gmcl-card-ring, rgba(148, 163, 184, 0.1)),
+    inset 0 1px 0 0 var(--gmcl-card-spec, rgba(255, 255, 255, 0.08)),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03),
+    0 10px 26px -12px rgba(0, 0, 0, 0.65);
+}
+
+.light[data-divider-style="canvas"][data-card-style="bezel"] .gmcl-canvas {
+  border-radius: 18px;
+  border: 3px solid var(--gmcl-card-bezel-border, #e7edf5);
+  box-shadow:
+    0 0 0 1px var(--gmcl-card-ring, rgba(15, 23, 42, 0.075)),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+    0 8px 20px -10px rgba(15, 23, 42, 0.08);
+}
+
+/* Adaptation au cardStyle "tonal" (surface pure sans contour) */
+.dark[data-divider-style="canvas"][data-card-style="tonal"] .gmcl-canvas {
+  border-radius: 20px;
+  border: 0;
+  box-shadow: none;
+}
+
+.light[data-divider-style="canvas"][data-card-style="tonal"] .gmcl-canvas {
+  border-radius: 20px;
+  border: 0;
+  box-shadow: 0 2px 14px rgba(15, 23, 42, 0.04);
+}
+
+/* Miniature DevMenu pour Floating Canvas */
+[data-divider-style="canvas"].gmcl-shell .gmcl-canvas {
+  border-radius: 6px;
+  margin: 0 2px 2px 0;
+  border-width: 1px;
+}
+
+/* 2. TONAL PURE (Apple / Stripe) : zéro bordure, séparation par contraste tonal */
+[data-divider-style="tonal"] .gmcl-titlebar,
+[data-divider-style="tonal"] .gmcl-sidebar {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.dark[data-divider-style="tonal"] .gmcl-titlebar,
+.dark [data-divider-style="tonal"] .gmcl-titlebar,
+.dark[data-divider-style="tonal"] .gmcl-sidebar,
+.dark [data-divider-style="tonal"] .gmcl-sidebar {
+  background-color: color-mix(in srgb, rgb(var(--gmcl-bg-rgb, 9, 11, 15)) 76%, #000000) !important;
+}
+
+.light[data-divider-style="tonal"] .gmcl-titlebar,
+.light [data-divider-style="tonal"] .gmcl-titlebar,
+.light[data-divider-style="tonal"] .gmcl-sidebar,
+.light [data-divider-style="tonal"] .gmcl-sidebar {
+  background-color: color-mix(in srgb, rgb(var(--gmcl-bg-rgb, 243, 246, 250)) 93%, #0f172a) !important;
+}
+
+[data-divider-style="tonal"] .gmcl-sidebar-sep {
+  border-top-color: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-divider-style="tonal"] .gmcl-main {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 3. HAIRLINE FADE (Raycast / Vercel) : filet 1px en dégradé évanescent */
+[data-divider-style="fade"] .gmcl-titlebar,
+[data-divider-style="fade"] .gmcl-sidebar {
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.dark[data-divider-style="fade"] .gmcl-titlebar::after,
+.dark [data-divider-style="fade"] .gmcl-titlebar::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.12) 22%,
+    rgba(255, 255, 255, 0.12) 78%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.light[data-divider-style="fade"] .gmcl-titlebar::after,
+.light [data-divider-style="fade"] .gmcl-titlebar::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.11) 22%,
+    rgba(15, 23, 42, 0.11) 78%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.dark[data-divider-style="fade"] .gmcl-sidebar::after,
+.dark [data-divider-style="fade"] .gmcl-sidebar::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  right: 0;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.11) 18%,
+    rgba(255, 255, 255, 0.11) 82%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.light[data-divider-style="fade"] .gmcl-sidebar::after,
+.light [data-divider-style="fade"] .gmcl-sidebar::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  right: 0;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.1) 18%,
+    rgba(15, 23, 42, 0.1) 82%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+[data-divider-style="fade"] .gmcl-sidebar-sep {
+  position: relative;
+  border-top: 0 !important;
+  box-shadow: none !important;
+}
+
+.dark[data-divider-style="fade"] .gmcl-sidebar-sep::before,
+.dark [data-divider-style="fade"] .gmcl-sidebar-sep::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.1) 30%,
+    rgba(255, 255, 255, 0.1) 70%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.light[data-divider-style="fade"] .gmcl-sidebar-sep::before,
+.light [data-divider-style="fade"] .gmcl-sidebar-sep::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(15, 23, 42, 0.1) 30%,
+    rgba(15, 23, 42, 0.1) 70%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+[data-divider-style="fade"] .gmcl-main {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 4. ETCHED GROOVE (macOS / Hardware) : double rainure sombre + micro-reflet */
+.dark[data-divider-style="groove"] .gmcl-titlebar,
+.dark [data-divider-style="groove"] .gmcl-titlebar {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.6) !important;
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.045);
+}
+
+.light[data-divider-style="groove"] .gmcl-titlebar,
+.light [data-divider-style="groove"] .gmcl-titlebar {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.09) !important;
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark[data-divider-style="groove"] .gmcl-sidebar,
+.dark [data-divider-style="groove"] .gmcl-sidebar {
+  border-right: 1px solid rgba(0, 0, 0, 0.6) !important;
+  box-shadow: 1px 0 0 0 rgba(255, 255, 255, 0.04);
+}
+
+.light[data-divider-style="groove"] .gmcl-sidebar,
+.light [data-divider-style="groove"] .gmcl-sidebar {
+  border-right: 1px solid rgba(15, 23, 42, 0.09) !important;
+  box-shadow: 1px 0 0 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark[data-divider-style="groove"] .gmcl-sidebar-sep,
+.dark [data-divider-style="groove"] .gmcl-sidebar-sep {
+  border-top: 1px solid rgba(0, 0, 0, 0.55) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.045);
+}
+
+.light[data-divider-style="groove"] .gmcl-sidebar-sep,
+.light [data-divider-style="groove"] .gmcl-sidebar-sep {
+  border-top: 1px solid rgba(15, 23, 42, 0.09) !important;
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-divider-style="groove"] .gmcl-main {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 5. SOFT SHADOW (Spotify / Steam) : zéro bordure, profondeur par ombre douce */
+.dark[data-divider-style="shadow"] .gmcl-titlebar,
+.dark [data-divider-style="shadow"] .gmcl-titlebar {
+  border: 0 !important;
+  box-shadow: 0 6px 20px -8px rgba(0, 0, 0, 0.65);
+}
+
+.light[data-divider-style="shadow"] .gmcl-titlebar,
+.light [data-divider-style="shadow"] .gmcl-titlebar {
+  border: 0 !important;
+  box-shadow: 0 4px 16px -6px rgba(15, 23, 42, 0.1);
+}
+
+.dark[data-divider-style="shadow"] .gmcl-sidebar,
+.dark [data-divider-style="shadow"] .gmcl-sidebar {
+  border: 0 !important;
+  box-shadow: 6px 0 22px -10px rgba(0, 0, 0, 0.6);
+  z-index: 20;
+}
+
+.light[data-divider-style="shadow"] .gmcl-sidebar,
+.light [data-divider-style="shadow"] .gmcl-sidebar {
+  border: 0 !important;
+  box-shadow: 6px 0 18px -10px rgba(15, 23, 42, 0.09);
+  z-index: 20;
+}
+
+[data-divider-style="shadow"] .gmcl-sidebar-sep {
+  border-top: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-divider-style="shadow"] .gmcl-main {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 6. ACCENT HAIRLINE : trait 1px ultra-discret teinté au thème actif */
+[data-divider-style="accent"] .gmcl-titlebar {
+  border-bottom: 1px solid color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 20%, transparent) !important;
+  box-shadow: none !important;
+}
+
+[data-divider-style="accent"] .gmcl-sidebar {
+  border-right: 1px solid color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 18%, transparent) !important;
+  box-shadow: none !important;
+}
+
+[data-divider-style="accent"] .gmcl-sidebar-sep {
+  border-top: 1px solid color-mix(in srgb, var(--gmcl-accent, #7d9ec0) 16%, transparent) !important;
+  box-shadow: none !important;
+}
+
+[data-divider-style="accent"] .gmcl-main {
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}

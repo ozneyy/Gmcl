@@ -31,6 +31,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis"],
     "icon": [
       "icons/32x32.png",
@@ -41,6 +42,23 @@
     "resources": {
       "binaries/aria2c.exe": "./",
       "binaries/PresentMon.exe": "./"
+    },
+    "windows": {
+      "nsis": {
+        "languages": ["French", "English"],
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJCRkJBNzJGRDFGODRGQ0IKUldUTFQvalJMNmY3dTE2eWM4eFFITjN0Skxmc0NKUGlpQzErY0FBSFE2TlV3UDgvZE9QVjhkOUgK",
+      "endpoints": [
+        "https://github.com/ozneyy/Gmcl/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

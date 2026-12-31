@@ -3,6 +3,8 @@ import { Button, Tooltip } from "@heroui/react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TitlebarSearch } from "@/components/layout/TitlebarSearch";
 import {
+  ArrowCircleUp,
+  ArrowsClockwise,
   CornersIn,
   CornersOut,
   Minus,
@@ -13,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { useUiStore } from "@/stores/useUiStore";
 import { useAppStore } from "@/stores/useAppStore";
+import { useUpdateStore } from "@/stores/useUpdateStore";
 import { useTranslation } from "@/lib/i18n";
 import {
   isTauri,
@@ -28,6 +31,11 @@ export function Titlebar() {
   const runningGameId = useAppStore((s) => s.runningGameId);
   const games = useAppStore((s) => s.games);
   const stopGame = useAppStore((s) => s.stopGame);
+  const updateStatus = useUpdateStore((s) => s.status);
+  const availableVersion = useUpdateStore((s) => s.availableVersion);
+  const updateProgressPct = useUpdateStore((s) => s.progressPct);
+  const checkForUpdate = useUpdateStore((s) => s.checkForUpdate);
+  const openUpdateModal = useUpdateStore((s) => s.openModal);
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -100,8 +108,75 @@ export function Titlebar() {
         )}
       </div>
 
-      {/* Droite : Thème rapide + Contrôles fenêtre frameless */}
+      {/* Droite : Mise à jour + Thème rapide + Contrôles fenêtre frameless */}
       <div className="flex items-center gap-1.5">
+        {updateStatus === "available" && availableVersion ? (
+          <Tooltip
+            content={t("update.titlebar.availableTooltip", {
+              version: availableVersion,
+            })}
+          >
+            <Button
+              size="sm"
+              color="primary"
+              variant="flat"
+              onPress={openUpdateModal}
+              startContent={
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+                </span>
+              }
+              endContent={<ArrowCircleUp weight="fill" size="1.1em" />}
+              className="h-7 min-w-0 px-2.5 text-[11px] font-semibold"
+            >
+              {t("update.titlebar.available", { version: availableVersion })}
+            </Button>
+          </Tooltip>
+        ) : updateStatus === "downloading" || updateStatus === "installing" ? (
+          <Tooltip
+            content={t("update.titlebar.downloading", {
+              pct: updateProgressPct,
+            })}
+          >
+            <Button
+              size="sm"
+              color="primary"
+              variant="flat"
+              onPress={openUpdateModal}
+              startContent={
+                <ArrowsClockwise weight="bold" size="1.05em" className="animate-spin" />
+              }
+              className="h-7 min-w-0 px-2.5 text-[11px] font-mono tabular-nums font-semibold"
+            >
+              {updateProgressPct}%
+            </Button>
+          </Tooltip>
+        ) : (
+          <Tooltip
+            content={
+              updateStatus === "checking"
+                ? t("update.titlebar.checking")
+                : t("update.titlebar.check")
+            }
+          >
+            <Button
+              isIconOnly
+              size="sm"
+              variant="flat"
+              onPress={() => void checkForUpdate({ silent: false })}
+              aria-label={t("update.titlebar.check")}
+              className="h-7 w-7 min-w-7 bg-content1 hover:bg-content2"
+            >
+              <ArrowsClockwise
+                weight="bold"
+                size="1.05em"
+                className={`accent-icon ${updateStatus === "checking" ? "animate-spin" : ""}`}
+              />
+            </Button>
+          </Tooltip>
+        )}
+
         <Tooltip content={isLight ? t("titlebar.switchToDark") : t("titlebar.switchToLight")}>
           <Button
             isIconOnly

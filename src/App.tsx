@@ -3,6 +3,7 @@ import { Titlebar } from "@/components/layout/Titlebar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { ReleasesModal } from "@/components/modals/ReleasesModal";
 import { AddLocalGameModal } from "@/components/modals/AddLocalGameModal";
+import { UpdateModal } from "@/components/modals/UpdateModal";
 import { DevMenu } from "@/components/dev/DevMenu";
 import { HomePage } from "@/pages/HomePage";
 import { LibraryPage } from "@/pages/LibraryPage";
@@ -13,6 +14,7 @@ import { SourcesPage } from "@/pages/SourcesPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { useUiStore } from "@/stores/useUiStore";
 import { useAppStore } from "@/stores/useAppStore";
+import { useUpdateStore } from "@/stores/useUpdateStore";
 import { getColorTheme } from "@/lib/themes";
 import {
   isTauri,
@@ -57,6 +59,17 @@ export default function App() {
   const togglePauseDownload = useAppStore((s) => s.togglePauseDownload);
   const launchError = useAppStore((s) => s.launchError);
   const clearLaunchError = useAppStore((s) => s.clearLaunchError);
+  const initUpdateVersion = useUpdateStore((s) => s.initVersion);
+  const checkForUpdate = useUpdateStore((s) => s.checkForUpdate);
+
+  useEffect(() => {
+    void initUpdateVersion();
+    if (!isTauri() || !useUpdateStore.getState().autoCheck) return;
+    const timer = window.setTimeout(() => {
+      void checkForUpdate({ silent: true, openModalOnAvailable: false });
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [initUpdateVersion, checkForUpdate]);
 
   useEffect(() => {
     if (!launchError) return;
@@ -278,6 +291,7 @@ export default function App() {
       {/* Modales globales */}
       <ReleasesModal />
       <AddLocalGameModal />
+      <UpdateModal />
       {!isTauri() && <DevMenu />}
     </div>
   );

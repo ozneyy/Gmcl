@@ -128,6 +128,13 @@ fn app_quit(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+fn prepare_for_update(app: tauri::AppHandle) {
+    if let Some(fps) = app.try_state::<Arc<FpsMonitorState>>() {
+        fps.shutdown();
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -222,6 +229,8 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let db_path = app
                 .path()
@@ -294,6 +303,7 @@ pub fn run() {
             set_minimize_to_tray,
             get_disk_space,
             app_quit,
+            prepare_for_update,
             net_fetch_steam_store,
             net_fetch_steamspy,
             net_fetch_source_json,

@@ -17,6 +17,7 @@ src-tauri/WixTools/
 .dev.vars
 .wrangler/
 .wrangler-auth/
+cloudflare-worker/
 *.pem
 *.key
 *.pfx

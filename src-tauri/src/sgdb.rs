@@ -6,8 +6,11 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use url::Url;
 
-/// URL par défaut du proxy Cloudflare Worker.
-pub const DEFAULT_SGDB_PROXY_URL: &str = "https://gmcl-sgdb-proxy.zinezinoo.workers.dev";
+/// URL par défaut du proxy Cloudflare Worker (injectée au build via GMCL_SGDB_PROXY_URL).
+pub const DEFAULT_SGDB_PROXY_URL: &str = match option_env!("GMCL_SGDB_PROXY_URL") {
+    Some(url) => url,
+    None => "",
+};
 
 const SGDB_DIRECT_BASE: &str = "https://www.steamgriddb.com/api/v2";
 const CACHE_TTL_SECS: i64 = 7 * 24 * 60 * 60; // 7 jours
@@ -456,9 +459,11 @@ mod tests {
             Some("https://proxy.example.workers.dev".to_string())
         );
         assert_eq!(sanitize_proxy_url(Some("ftp://invalid.com")), None);
-        assert_eq!(
-            sanitize_proxy_url(Some("   ")),
-            Some(DEFAULT_SGDB_PROXY_URL.to_string())
-        );
+        let expected_default = if DEFAULT_SGDB_PROXY_URL.trim().is_empty() {
+            None
+        } else {
+            Some(DEFAULT_SGDB_PROXY_URL.trim_end_matches('/').to_string())
+        };
+        assert_eq!(sanitize_proxy_url(Some("   ")), expected_default);
     }
 }

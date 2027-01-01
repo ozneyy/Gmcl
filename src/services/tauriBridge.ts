@@ -397,3 +397,95 @@ export async function nativeFpsPreviewOverlay(): Promise<void> {
   }
   await invoke("fps_preview_overlay");
 }
+
+// ---------- SteamGridDB ----------
+
+export type SgdbMode = "api_key" | "proxy" | "unconfigured";
+export type SgdbAssetKind = "grids" | "heroes" | "logos" | "icons";
+
+export interface SgdbStatus {
+  mode: SgdbMode;
+  hasApiKey: boolean;
+  proxyUrl: string;
+}
+
+export interface SgdbGame {
+  id: number;
+  name: string;
+  types: string[];
+  verified: boolean;
+  releaseDate?: number | null;
+}
+
+export interface SgdbAsset {
+  id: number;
+  score: number;
+  style: string;
+  width: number;
+  height: number;
+  url: string;
+  thumb: string;
+  mime: string;
+  isAnimated: boolean;
+}
+
+export async function sgdbGetStatus(proxyUrl?: string): Promise<SgdbStatus> {
+  if (!isTauri()) {
+    return { mode: "unconfigured", hasApiKey: false, proxyUrl: proxyUrl ?? "" };
+  }
+  return invoke<SgdbStatus>("sgdb_get_status", {
+    proxyUrl: proxyUrl?.trim() ? proxyUrl.trim() : null,
+  });
+}
+
+export async function sgdbSaveApiKey(apiKey: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("sgdb_save_api_key", { apiKey });
+}
+
+export async function sgdbTestConnection(options?: {
+  apiKey?: string;
+  proxyUrl?: string;
+}): Promise<boolean> {
+  if (!isTauri()) return false;
+  return invoke<boolean>("sgdb_test_connection", {
+    apiKey: options?.apiKey?.trim() ? options.apiKey.trim() : null,
+    proxyUrl: options?.proxyUrl?.trim() ? options.proxyUrl.trim() : null,
+  });
+}
+
+export async function sgdbSearchGames(
+  query: string,
+  proxyUrl?: string
+): Promise<SgdbGame[]> {
+  if (!isTauri()) return [];
+  return invoke<SgdbGame[]>("sgdb_search_games", {
+    query,
+    proxyUrl: proxyUrl?.trim() ? proxyUrl.trim() : null,
+  });
+}
+
+export async function sgdbGetGameBySteamId(
+  steamAppId: number,
+  proxyUrl?: string
+): Promise<SgdbGame | null> {
+  if (!isTauri() || !steamAppId) return null;
+  return invoke<SgdbGame | null>("sgdb_get_game_by_steam_id", {
+    steamAppId,
+    proxyUrl: proxyUrl?.trim() ? proxyUrl.trim() : null,
+  });
+}
+
+export async function sgdbGetArtwork(
+  sgdbGameId: number,
+  kind: SgdbAssetKind,
+  options?: { animated?: boolean; proxyUrl?: string }
+): Promise<SgdbAsset[]> {
+  if (!isTauri() || !sgdbGameId) return [];
+  return invoke<SgdbAsset[]>("sgdb_get_artwork", {
+    sgdbGameId,
+    kind,
+    animated: Boolean(options?.animated),
+    proxyUrl: options?.proxyUrl?.trim() ? options.proxyUrl.trim() : null,
+  });
+}

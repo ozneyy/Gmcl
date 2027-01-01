@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Button, Tooltip } from "@heroui/react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { TitlebarSearch } from "@/components/layout/TitlebarSearch";
+import { TitlebarStorage } from "@/components/layout/TitlebarStorage";
 import {
   ArrowCircleUp,
+  ArrowLeft,
   ArrowsClockwise,
   CornersIn,
   CornersOut,
@@ -13,6 +16,7 @@ import {
   Sun,
   X,
 } from "@phosphor-icons/react";
+import { EASE_OUT } from "@/lib/motion";
 import { useUiStore } from "@/stores/useUiStore";
 import { useAppStore } from "@/stores/useAppStore";
 import { useUpdateStore } from "@/stores/useUpdateStore";
@@ -26,7 +30,17 @@ import {
 } from "@/services/tauriBridge";
 
 export function Titlebar() {
-  const { theme, toggleTheme, navigate, sidebarCollapsed, toggleSidebar } = useUiStore();
+  const {
+    theme,
+    toggleTheme,
+    navigate,
+    goBack,
+    route,
+    historyIndex,
+    sidebarCollapsed,
+    toggleSidebar,
+  } = useUiStore();
+  const canGoBack = historyIndex > 0 || route === "game";
   const { t } = useTranslation();
   const runningGameId = useAppStore((s) => s.runningGameId);
   const games = useAppStore((s) => s.games);
@@ -56,12 +70,12 @@ export function Titlebar() {
         <button
           onClick={() => navigate("home")}
           aria-label="Gmcl"
-          className="flex items-center group focus:outline-none shrink-0"
+          className="flex items-center group focus:outline-none shrink-0 active:scale-90 transition-transform duration-150"
         >
           <img
             src="/icon-192.png"
             alt="Gmcl"
-            className="w-6 h-6 rounded-md object-contain transition-transform group-hover:scale-105"
+            className="w-6 h-6 rounded-md object-contain transition-transform duration-200 group-hover:scale-105"
           />
         </button>
 
@@ -85,13 +99,42 @@ export function Titlebar() {
                 : t("titlebar.collapseSidebar")
             }
             aria-pressed={sidebarCollapsed}
-            className="h-7 w-7 min-w-7 text-default-500 hover:text-foreground hover:bg-content2/80 shrink-0"
+            className="h-7 w-7 min-w-7 text-default-500 hover:text-foreground hover:bg-content2/80 active:scale-90 transition-transform shrink-0"
           >
             <SidebarSimple
               weight={sidebarCollapsed ? "regular" : "fill"}
               size="1.2em"
             />
           </Button>
+        </Tooltip>
+
+        <Tooltip
+          content={t("common.back")}
+          placement="bottom"
+          delay={250}
+          isDisabled={!canGoBack}
+        >
+          <button
+            type="button"
+            disabled={!canGoBack}
+            onClick={() => goBack("home")}
+            aria-label={t("common.back")}
+            className={`group h-7 w-7 rounded-lg flex items-center justify-center shrink-0 transition-all duration-150 ${
+              canGoBack
+                ? "text-default-500 hover:text-foreground hover:bg-content2/80 active:scale-90 cursor-pointer"
+                : "text-default-300/50 cursor-default"
+            }`}
+          >
+            <ArrowLeft
+              weight="bold"
+              size="1.05em"
+              className={
+                canGoBack
+                  ? "transition-transform duration-150 group-hover:-translate-x-0.5"
+                  : ""
+              }
+            />
+          </button>
         </Tooltip>
 
         <TitlebarSearch />
@@ -108,8 +151,10 @@ export function Titlebar() {
         )}
       </div>
 
-      {/* Droite : Mise à jour + Thème rapide + Contrôles fenêtre frameless */}
+      {/* Droite : Stockage disque + Mise à jour + Thème rapide + Contrôles fenêtre frameless */}
       <div className="flex items-center gap-1.5">
+        <TitlebarStorage />
+
         {updateStatus === "available" && availableVersion ? (
           <Tooltip
             content={t("update.titlebar.availableTooltip", {
@@ -166,7 +211,7 @@ export function Titlebar() {
               variant="flat"
               onPress={() => void checkForUpdate({ silent: false })}
               aria-label={t("update.titlebar.check")}
-              className="h-7 w-7 min-w-7 bg-content1 hover:bg-content2"
+              className="h-7 w-7 min-w-7 bg-content1 hover:bg-content2 active:scale-90 transition-transform"
             >
               <ArrowsClockwise
                 weight="bold"
@@ -184,13 +229,24 @@ export function Titlebar() {
             variant="flat"
             onPress={toggleTheme}
             aria-label={t("titlebar.toggleTheme")}
-            className="h-7 w-7 min-w-7 bg-content1 hover:bg-content2"
+            className="h-7 w-7 min-w-7 bg-content1 hover:bg-content2 active:scale-90 transition-transform overflow-hidden"
           >
-            {isLight ? (
-              <Moon weight="fill" size="1.15em" className="accent-icon" />
-            ) : (
-              <Sun weight="fill" size="1.15em" className="accent-icon" />
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={theme}
+                initial={{ opacity: 0, rotate: -45, scale: 0.7 }}
+                animate={{ opacity: 1, rotate: 0, scale: 1 }}
+                exit={{ opacity: 0, rotate: 45, scale: 0.7 }}
+                transition={{ duration: 0.16, ease: EASE_OUT }}
+                className="inline-flex items-center justify-center"
+              >
+                {isLight ? (
+                  <Moon weight="fill" size="1.15em" className="accent-icon" />
+                ) : (
+                  <Sun weight="fill" size="1.15em" className="accent-icon" />
+                )}
+              </motion.span>
+            </AnimatePresence>
           </Button>
         </Tooltip>
 

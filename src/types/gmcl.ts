@@ -90,6 +90,9 @@ export interface Game {
   description: string;
   coverUrl: string;
   heroUrl: string;
+  logoUrl?: string;
+  iconUrl?: string;
+  sgdbGameId?: number;
   screenshots?: GameScreenshot[];
   movies?: GameMovie[];
   installed: boolean;
@@ -232,4 +235,6 @@ export interface EngineSettings {
   minimizeToTray: boolean;
   startWithWindows: boolean;
   fpsOverlay: FpsOverlaySettings;
+  sgdbProxyUrl?: string;
+  sgdbPreferAnimated?: boolean;
 }

@@ -102,6 +102,12 @@ impl DbState {
                 plan_label TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'disconnected'
             );
+
+            CREATE TABLE IF NOT EXISTS sgdb_cache (
+                cache_key TEXT PRIMARY KEY,
+                payload TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
             ",
         )
         .map_err(|e| format!("Erreur initialisation schéma SQLite: {e}"))?;
@@ -156,6 +162,38 @@ impl DbState {
         }
 
         Ok((total_playtime, weekly))
+    }
+
+    pub fn get_sgdb_cache(&self, cache_key: &str, max_age_secs: i64) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        let now = Utc::now().timestamp();
+        let (payload, updated_at): (String, i64) = conn
+            .query_row(
+                "SELECT payload, updated_at FROM sgdb_cache WHERE cache_key = ?1",
+                params![cache_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .ok()?;
+        if now - updated_at > max_age_secs {
+            let _ = conn.execute(
+                "DELETE FROM sgdb_cache WHERE cache_key = ?1",
+                params![cache_key],
+            );
+            return None;
+        }
+        Some(payload)
+    }
+
+    pub fn set_sgdb_cache(&self, cache_key: &str, payload: &str) {
+        if let Ok(conn) = self.conn.lock() {
+            let now = Utc::now().timestamp();
+            let _ = conn.execute(
+                "INSERT INTO sgdb_cache (cache_key, payload, updated_at)
+                 VALUES (?1, ?2, ?3)
+                 ON CONFLICT(cache_key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at",
+                params![cache_key, payload, now],
+            );
+        }
     }
 }
 

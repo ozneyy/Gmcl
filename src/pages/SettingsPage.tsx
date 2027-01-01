@@ -20,6 +20,7 @@ import {
   Eye,
   Gauge,
   Globe,
+  Images,
   Layout,
   Lightning,
   Moon,
@@ -41,7 +42,11 @@ import {
   nativeFpsPreviewOverlay,
   openExternal,
   pickDirectory,
+  sgdbGetStatus,
+  sgdbSaveApiKey,
+  sgdbTestConnection,
   type FpsMonitorStatus,
+  type SgdbStatus,
 } from "@/services/tauriBridge";
 import {
   COLOR_THEMES,
@@ -107,6 +112,14 @@ export function SettingsPage() {
   const [fpsStatus, setFpsStatus] = useState<FpsMonitorStatus | null>(null);
   const [etwFeedback, setEtwFeedback] = useState<string | null>(null);
   const [grantingEtw, setGrantingEtw] = useState(false);
+  const [sgdbStatus, setSgdbStatus] = useState<SgdbStatus | null>(null);
+  const [sgdbApiKeyInput, setSgdbApiKeyInput] = useState("");
+  const [sgdbTesting, setSgdbTesting] = useState(false);
+  const [sgdbFeedback, setSgdbFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    void sgdbGetStatus(settings.sgdbProxyUrl).then(setSgdbStatus);
+  }, [settings.sgdbProxyUrl]);
 
   useEffect(() => {
     void nativeFpsGetStatus().then((st) => {
@@ -1305,6 +1318,162 @@ export function SettingsPage() {
                     className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
                   >
                     <span>{t("update.action.viewReleases")}</span>
+                    <ArrowSquareOut size="1.05em" />
+                  </button>
+                </div>
+              </CardBody>
+            </Card>
+
+            {/* Intégration SteamGridDB */}
+            <Card shadow="none" className="surface-card">
+              <CardBody className="p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Images weight="fill" size="1.2em" className={accentIconClass} />
+                    <div>
+                      <div className="text-sm font-semibold">{t("sgdb.title")}</div>
+                      <div className="text-[11px] text-default-500">
+                        {t("sgdb.desc")}
+                      </div>
+                    </div>
+                  </div>
+                  <StatusBadge
+                    tone={
+                      sgdbStatus?.mode === "api_key" || sgdbStatus?.mode === "proxy"
+                        ? "success"
+                        : "default"
+                    }
+                  >
+                    {sgdbStatus?.mode === "api_key"
+                      ? t("sgdb.mode.apiKey")
+                      : sgdbStatus?.mode === "proxy"
+                        ? t("sgdb.mode.proxy")
+                        : t("sgdb.mode.unconfigured")}
+                  </StatusBadge>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <Input
+                    size="sm"
+                    variant="flat"
+                    type="password"
+                    placeholder={t("sgdb.apiKeyPlaceholder")}
+                    value={sgdbApiKeyInput}
+                    onValueChange={setSgdbApiKeyInput}
+                    classNames={{ input: "font-mono text-xs" }}
+                  />
+                  <Button
+                    size="sm"
+                    color="primary"
+                    className="shrink-0"
+                    isLoading={sgdbTesting}
+                    onPress={async () => {
+                      setSgdbTesting(true);
+                      setSgdbFeedback(null);
+                      try {
+                        if (sgdbApiKeyInput.trim()) {
+                          await sgdbSaveApiKey(sgdbApiKeyInput.trim());
+                        }
+                        const ok = await sgdbTestConnection({
+                          apiKey: sgdbApiKeyInput.trim() || undefined,
+                          proxyUrl: settings.sgdbProxyUrl,
+                        });
+                        const nextStatus = await sgdbGetStatus(settings.sgdbProxyUrl);
+                        setSgdbStatus(nextStatus);
+                        if (sgdbApiKeyInput.trim()) setSgdbApiKeyInput("");
+                        setSgdbFeedback({
+                          ok,
+                          text: ok
+                            ? t("sgdb.testOk")
+                            : t("sgdb.testFailed", { error: "Réponse vide" }),
+                        });
+                      } catch (err) {
+                        setSgdbFeedback({
+                          ok: false,
+                          text: t("sgdb.testFailed", {
+                            error: err instanceof Error ? err.message : String(err),
+                          }),
+                        });
+                      } finally {
+                        setSgdbTesting(false);
+                      }
+                    }}
+                  >
+                    {t("sgdb.saveAndTest")}
+                  </Button>
+                  {sgdbStatus?.hasApiKey && (
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      color="danger"
+                      className="shrink-0"
+                      onPress={async () => {
+                        await sgdbSaveApiKey("");
+                        setSgdbApiKeyInput("");
+                        setSgdbFeedback(null);
+                        setSgdbStatus(await sgdbGetStatus(settings.sgdbProxyUrl));
+                      }}
+                    >
+                      {t("sgdb.clearKey")}
+                    </Button>
+                  )}
+                </div>
+
+                {sgdbStatus?.hasApiKey && (
+                  <p className="text-[11px] text-default-400">
+                    {t("sgdb.apiKeySavedHint")}
+                  </p>
+                )}
+
+                <Input
+                  size="sm"
+                  variant="flat"
+                  placeholder={t("sgdb.proxyPlaceholder")}
+                  value={settings.sgdbProxyUrl ?? ""}
+                  onValueChange={(v) => updateSettings({ sgdbProxyUrl: v })}
+                  classNames={{ input: "font-mono text-xs" }}
+                />
+
+                {sgdbFeedback && (
+                  <div
+                    className={`rounded-xl border p-2.5 text-[11px] ${
+                      sgdbFeedback.ok
+                        ? "border-success/30 bg-success/10 text-success"
+                        : "border-danger/30 bg-danger/10 text-danger"
+                    }`}
+                  >
+                    {sgdbFeedback.text}
+                  </div>
+                )}
+
+                <div className="surface-subcard rounded-xl p-3 flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-xs font-semibold">
+                      {t("sgdb.animated.title")}
+                    </div>
+                    <div className="text-[11px] text-default-500">
+                      {t("sgdb.animated.desc")}
+                    </div>
+                  </div>
+                  <Switch
+                    size="sm"
+                    isSelected={Boolean(settings.sgdbPreferAnimated)}
+                    onValueChange={(v) => updateSettings({ sgdbPreferAnimated: v })}
+                    aria-label={t("sgdb.animated.title")}
+                  />
+                </div>
+
+                <div className="flex justify-end pt-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void openExternal(
+                        "https://www.steamgriddb.com/profile/preferences/api"
+                      )
+                    }
+                    className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
+                  >
+                    <span>{t("sgdb.getKey")}</span>
                     <ArrowSquareOut size="1.05em" />
                   </button>
                 </div>

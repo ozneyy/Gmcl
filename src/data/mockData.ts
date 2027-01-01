@@ -717,4 +717,6 @@ export const INITIAL_SETTINGS: EngineSettings = {
     opacity: 82,
     hotkeyEnabled: true,
   },
+  sgdbProxyUrl: "",
+  sgdbPreferAnimated: false,
 };

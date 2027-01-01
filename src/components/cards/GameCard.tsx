@@ -232,7 +232,7 @@ export function GameCard({
       role="button"
       tabIndex={0}
       onKeyDown={(e) => e.key === "Enter" && openGame(game.id)}
-      className={`surface-card group overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 flex-col ${cardBorderClass} ${className || "flex"}`}
+      className={`surface-card group overflow-hidden cursor-pointer transition-all duration-200 hover:-translate-y-1 active:scale-[0.985] flex-col ${cardBorderClass} ${className || "flex"}`}
     >
       {/* Jaquette verticale 2:3 */}
       <div className="relative aspect-[2/3] w-full overflow-hidden bg-content2">
@@ -342,7 +342,7 @@ export function GameCard({
               e.stopPropagation();
               toggleFavorite(game.id);
             }}
-            className={`inline-flex items-center justify-center text-[25px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] transition-opacity ${
+            className={`inline-flex items-center justify-center text-[25px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)] transition-all duration-150 hover:scale-110 active:scale-90 ${
               game.favorite
                 ? "text-warning opacity-100"
                 : "text-white/80 hover:text-white opacity-0 group-hover:opacity-100"
@@ -366,7 +366,7 @@ export function GameCard({
                 openReleasesModal(game.id);
               }
             }}
-            className="w-full h-8 rounded-lg bg-primary hover:bg-primary-600 text-primary-foreground text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full h-8 rounded-lg bg-primary hover:bg-primary-600 text-primary-foreground text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.97] transition-all"
           >
             {game.installed ? (
               <>

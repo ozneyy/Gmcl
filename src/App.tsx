@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { MotionConfig, motion } from "framer-motion";
+import { EASE_OUT } from "@/lib/motion";
 import { Titlebar } from "@/components/layout/Titlebar";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { ReleasesModal } from "@/components/modals/ReleasesModal";
@@ -44,6 +46,7 @@ export default function App() {
     badgeStyle,
     dividerStyle,
     route,
+    selectedGameId,
     initHistory,
     applyHistoryState,
   } = useUiStore();
@@ -248,6 +251,7 @@ export default function App() {
   }, [hasActiveDownloads, tickDownloads]);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="gmcl-shell h-screen w-screen flex flex-col bg-background text-foreground overflow-hidden">
       <Titlebar />
 
@@ -256,7 +260,13 @@ export default function App() {
 
         <div className="gmcl-canvas relative flex-1 min-w-0 flex flex-col overflow-hidden">
           <main className="gmcl-main flex-1 min-w-0 overflow-y-auto px-5 sm:px-7 pt-5">
-            <div className="max-w-[1440px] mx-auto">
+            <motion.div
+              key={route === "game" ? `game-${selectedGameId ?? ""}` : route}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.16, ease: EASE_OUT }}
+              className="max-w-[1440px] mx-auto"
+            >
               {route === "home" && <HomePage />}
               {route === "library" && <LibraryPage />}
               {route === "catalog" && <CatalogPage />}
@@ -264,7 +274,7 @@ export default function App() {
               {route === "downloads" && <DownloadsPage />}
               {route === "sources" && <SourcesPage />}
               {route === "settings" && <SettingsPage />}
-            </div>
+            </motion.div>
           </main>
         </div>
       </div>
@@ -294,5 +304,6 @@ export default function App() {
       <UpdateModal />
       {!isTauri() && <DevMenu />}
     </div>
+    </MotionConfig>
   );
 }

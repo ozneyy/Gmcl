@@ -1,6 +1,7 @@
 import type { Game } from "@/types/gmcl";
 import { useUiStore } from "@/stores/useUiStore";
 import { isTauri, netFetchSteamSpy, netFetchSteamStore } from "@/services/tauriBridge";
+import { resolveSgdbArtworkForTitle } from "@/services/sgdbApi";
 
 async function fetchSteamStoreJson<T>(
   pathAndQuery: string,
@@ -481,6 +482,32 @@ export function steamHeroUrl(appId: number): string {
   return `${STEAM_CDN}/${appId}/library_hero.jpg`;
 }
 
+export function steamLogoUrl(appId: number): string {
+  return `${STEAM_CDN}/${appId}/logo.png`;
+}
+
+export function getSteamHeroFallbacks(
+  game: Pick<Game, "id" | "title" | "steamAppId" | "heroUrl" | "coverUrl">
+): string[] {
+  const urls: string[] = [];
+  const resolved = resolveGameHeroUrl(game);
+  if (resolved) urls.push(resolved);
+  if (game.steamAppId > 0) {
+    const candidates = [
+      `${STEAM_CDN}/${game.steamAppId}/library_hero.jpg`,
+      `${STEAM_CDN}/${game.steamAppId}/header.jpg`,
+      `${STEAM_CDN}/${game.steamAppId}/capsule_616x353.jpg`,
+    ];
+    for (const c of candidates) {
+      if (!urls.includes(c)) urls.push(c);
+    }
+  }
+  if (game.coverUrl && !urls.includes(game.coverUrl)) {
+    urls.push(game.coverUrl);
+  }
+  return urls;
+}
+
 interface SteamSpyRaw {
   appid: number;
   name: string;
@@ -876,25 +903,36 @@ export async function resolveMetadataForTitle(
   title: string,
   preferredSource?: Game["source"],
   existingSteamAppId?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sgdbOptions?: { proxyUrl?: string; animated?: boolean }
 ): Promise<Partial<Game> | null> {
   const trimmed = title.trim();
   if (!trimmed && !existingSteamAppId) return null;
 
-  // 1. Si on a déjà le steamAppId, enrichissement direct via appdetails
+  // 1. Si on a déjà le steamAppId, enrichissement direct via appdetails + logo/icône SGDB
   if (existingSteamAppId && existingSteamAppId > 0) {
-    const details = await fetchSteamGameDetails(existingSteamAppId, signal);
+    const [details, sgdb] = await Promise.all([
+      fetchSteamGameDetails(existingSteamAppId, signal),
+      resolveSgdbArtworkForTitle(trimmed, {
+        steamAppId: existingSteamAppId,
+        proxyUrl: sgdbOptions?.proxyUrl,
+        animated: sgdbOptions?.animated,
+        onlyBrandAssets: true,
+      }),
+    ]);
     return {
       steamAppId: existingSteamAppId,
       coverUrl: steamCoverUrl(existingSteamAppId),
       heroUrl: details?.heroUrl || steamHeroUrl(existingSteamAppId),
       ...(details ?? {}),
+      ...(sgdb?.logoUrl ? { logoUrl: sgdb.logoUrl } : {}),
+      ...(sgdb?.iconUrl ? { iconUrl: sgdb.iconUrl } : {}),
+      ...(sgdb?.sgdbGameId ? { sgdbGameId: sgdb.sgdbGameId } : {}),
     };
   }
 
   // 2. Recherche sur catalogue externe (Riot / Epic F2P) + Steam Store
   const candidates = await searchAnyGames(trimmed, 8, signal).catch(() => []);
-  if (candidates.length === 0) return null;
 
   let best: Game | null = null;
   let bestScore = 0;
@@ -909,7 +947,21 @@ export async function resolveMetadataForTitle(
     }
   }
 
-  if (!best || bestScore < 45) return null;
+  // 3. Fallback complet SteamGridDB si aucun match Steam/catalogue
+  if (!best || bestScore < 45) {
+    const sgdb = await resolveSgdbArtworkForTitle(trimmed, {
+      proxyUrl: sgdbOptions?.proxyUrl,
+      animated: sgdbOptions?.animated,
+    });
+    if (!sgdb) return null;
+    return {
+      sgdbGameId: sgdb.sgdbGameId,
+      coverUrl: sgdb.coverUrl || undefined,
+      heroUrl: sgdb.heroUrl || sgdb.coverUrl || undefined,
+      logoUrl: sgdb.logoUrl || undefined,
+      iconUrl: sgdb.iconUrl || undefined,
+    };
+  }
 
   const patch: Partial<Game> = {
     coverUrl: best.coverUrl || undefined,
@@ -931,6 +983,21 @@ export async function resolveMetadataForTitle(
       patch.coverUrl = best.coverUrl || steamCoverUrl(best.steamAppId);
       patch.heroUrl = details.heroUrl || best.heroUrl || steamHeroUrl(best.steamAppId);
     }
+  }
+
+  const missingArtwork = !patch.coverUrl || !patch.heroUrl;
+  const sgdb = await resolveSgdbArtworkForTitle(trimmed, {
+    steamAppId: best.steamAppId > 0 ? best.steamAppId : undefined,
+    proxyUrl: sgdbOptions?.proxyUrl,
+    animated: sgdbOptions?.animated,
+    onlyBrandAssets: !missingArtwork,
+  });
+  if (sgdb) {
+    patch.sgdbGameId = sgdb.sgdbGameId;
+    if (!patch.coverUrl && sgdb.coverUrl) patch.coverUrl = sgdb.coverUrl;
+    if (!patch.heroUrl && sgdb.heroUrl) patch.heroUrl = sgdb.heroUrl;
+    if (sgdb.logoUrl) patch.logoUrl = sgdb.logoUrl;
+    if (sgdb.iconUrl) patch.iconUrl = sgdb.iconUrl;
   }
 
   return patch;

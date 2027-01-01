@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Progress, Tooltip } from "@heroui/react";
+import { EASE_OUT, SPRING_SNAPPY } from "@/lib/motion";
 import {
   CaretDown,
   Compass,
@@ -33,15 +35,29 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 function SidebarGameIcon({
-  src,
+  iconUrl,
+  coverUrl,
   title,
 }: {
-  src?: string;
+  iconUrl?: string;
+  coverUrl?: string;
   title: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [iconFailed, setIconFailed] = useState(false);
+  const [coverFailed, setCoverFailed] = useState(false);
 
-  if (!src || failed) {
+  useEffect(() => {
+    setIconFailed(false);
+  }, [iconUrl]);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [coverUrl]);
+
+  const useSquareIcon = Boolean(iconUrl && !iconFailed);
+  const src = useSquareIcon ? iconUrl : !coverFailed ? coverUrl : undefined;
+
+  if (!src) {
     return (
       <span className="w-6 h-6 rounded-md bg-content2 flex items-center justify-center shrink-0">
         <GameController weight="fill" size="0.85em" className="text-default-400" />
@@ -56,8 +72,16 @@ function SidebarGameIcon({
       width={64}
       height={64}
       loading="lazy"
-      onError={() => setFailed(true)}
-      className="w-6 h-6 rounded-md object-cover bg-content2 shrink-0"
+      onError={() => {
+        if (useSquareIcon) {
+          setIconFailed(true);
+        } else {
+          setCoverFailed(true);
+        }
+      }}
+      className={`w-6 h-6 rounded-md bg-content2 shrink-0 ${
+        useSquareIcon ? "object-contain p-[1px]" : "object-cover object-top"
+      }`}
     />
   );
 }
@@ -134,16 +158,24 @@ export function Sidebar() {
           return (
             <div key={item.id} className="flex flex-col">
               <div
-                className={`flex items-center rounded-xl transition-all ${
+                className={`relative flex items-center rounded-xl transition-colors duration-150 active:scale-[0.98] ${
                   sidebarCollapsed
                     ? "w-10 h-10 mx-auto justify-center"
                     : "w-full"
                 } ${
                   isActive
-                    ? "bg-primary text-primary-foreground shadow-sm"
+                    ? "text-primary-foreground"
                     : "text-default-600 hover:bg-content2/80 hover:text-foreground"
                 }`}
               >
+                {isActive && (
+                  <motion.span
+                    layoutId="sidebar-active-pill"
+                    transition={SPRING_SNAPPY}
+                    aria-hidden
+                    className="absolute inset-0 rounded-xl bg-primary shadow-sm -z-0"
+                  />
+                )}
                 <Tooltip
                   content={label}
                   placement="right"
@@ -153,7 +185,7 @@ export function Sidebar() {
                   <button
                     onClick={() => navigate(item.id)}
                     aria-label={label}
-                    className={`flex items-center text-sm font-medium min-w-0 ${
+                    className={`relative z-10 group flex items-center text-sm font-medium min-w-0 ${
                       sidebarCollapsed
                         ? "w-10 h-10 justify-center px-0"
                         : "flex-1 gap-2.5 px-3 py-2"
@@ -162,11 +194,11 @@ export function Sidebar() {
                     <Icon
                       weight="fill"
                       size="1.2em"
-                      className={
+                      className={`transition-transform duration-150 group-hover:scale-105 ${
                         isActive
                           ? "text-primary-foreground shrink-0"
                           : `${accentIconClass} shrink-0`
-                      }
+                      }`}
                     />
                     {!sidebarCollapsed && (
                       <span className="truncate">{label}</span>
@@ -183,7 +215,7 @@ export function Sidebar() {
                     }}
                     aria-expanded={libraryExpanded}
                     aria-label={label}
-                    className={`mr-1.5 w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                    className={`relative z-10 mr-1.5 w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                       isActive
                         ? "text-primary-foreground/80 hover:bg-white/15 hover:text-primary-foreground"
                         : "text-default-400 hover:bg-content3/70 hover:text-foreground"
@@ -192,7 +224,7 @@ export function Sidebar() {
                     <CaretDown
                       weight="bold"
                       size="0.8em"
-                      className={`transition-transform duration-150 ${
+                      className={`transition-transform duration-200 ${
                         libraryExpanded ? "rotate-0" : "-rotate-90"
                       }`}
                     />
@@ -211,84 +243,96 @@ export function Sidebar() {
                   <CaretDown
                     weight="bold"
                     size={9}
-                    className={`transition-transform duration-150 ${
+                    className={`transition-transform duration-200 ${
                       libraryExpanded ? "rotate-180" : "rotate-0"
                     }`}
                   />
                 </button>
               )}
 
-              {isLibrary && libraryExpanded && games.length > 0 && (
-                sidebarCollapsed ? (
-                  <div className="mt-1 mb-1 w-full flex flex-col items-center gap-1 max-h-[240px] overflow-y-auto overflow-x-hidden py-1 px-0.5">
-                    {sortedGames.map((game) => {
-                      const isGameActive =
-                        route === "game" && selectedGameId === game.id;
-                      const isRunning = runningGameId === game.id;
+              <AnimatePresence initial={false}>
+                {isLibrary && libraryExpanded && games.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.2, ease: EASE_OUT }}
+                    className="overflow-hidden"
+                  >
+                    {sidebarCollapsed ? (
+                      <div className="mt-1 mb-1 w-full flex flex-col items-center gap-1 max-h-[240px] overflow-y-auto overflow-x-hidden py-1 px-0.5">
+                        {sortedGames.map((game) => {
+                          const isGameActive =
+                            route === "game" && selectedGameId === game.id;
+                          const isRunning = runningGameId === game.id;
 
-                      return (
-                        <Tooltip
-                          key={game.id}
-                          content={game.title}
-                          placement="right"
-                          delay={150}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => openGame(game.id)}
-                            aria-label={game.title}
-                            className={`relative w-8 h-8 rounded-lg flex items-center justify-center transition-colors shrink-0 ${
-                              isGameActive
-                                ? "bg-content2 ring-1 ring-primary/60"
-                                : "hover:bg-content2/80"
-                            }`}
-                          >
-                            <SidebarGameIcon
-                              src={game.coverUrl}
-                              title={game.title}
-                            />
-                            {isRunning && (
-                              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-success ring-2 ring-background" />
-                            )}
-                          </button>
-                        </Tooltip>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="ml-4 pl-2 mt-1 mb-1 border-l border-divider/60 space-y-0.5 max-h-[240px] overflow-y-auto overflow-x-hidden pr-0.5">
-                    {sortedGames.map((game) => {
-                      const isGameActive =
-                        route === "game" && selectedGameId === game.id;
-                      const isRunning = runningGameId === game.id;
+                          return (
+                            <Tooltip
+                              key={game.id}
+                              content={game.title}
+                              placement="right"
+                              delay={150}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => openGame(game.id)}
+                                aria-label={game.title}
+                                className={`relative w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-150 active:scale-90 shrink-0 ${
+                                  isGameActive
+                                    ? "bg-content2 ring-1 ring-primary/60"
+                                    : "hover:bg-content2/80 hover:scale-105"
+                                }`}
+                              >
+                                <SidebarGameIcon
+                                  iconUrl={game.iconUrl}
+                                  coverUrl={game.coverUrl}
+                                  title={game.title}
+                                />
+                                {isRunning && (
+                                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-success ring-2 ring-background" />
+                                )}
+                              </button>
+                            </Tooltip>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="ml-4 pl-2 mt-1 mb-1 border-l border-divider/60 space-y-0.5 max-h-[240px] overflow-y-auto overflow-x-hidden pr-0.5">
+                        {sortedGames.map((game) => {
+                          const isGameActive =
+                            route === "game" && selectedGameId === game.id;
+                          const isRunning = runningGameId === game.id;
 
-                      return (
-                        <button
-                          key={game.id}
-                          type="button"
-                          onClick={() => openGame(game.id)}
-                          className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors ${
-                            isGameActive
-                              ? "bg-content2 text-foreground font-medium"
-                              : "text-default-500 hover:bg-content2/70 hover:text-foreground"
-                          }`}
-                        >
-                          <SidebarGameIcon
-                            src={game.coverUrl}
-                            title={game.title}
-                          />
-                          <span className="truncate flex-1 text-left">
-                            {game.title}
-                          </span>
-                          {isRunning && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )
-              )}
+                          return (
+                            <button
+                              key={game.id}
+                              type="button"
+                              onClick={() => openGame(game.id)}
+                              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs transition-all duration-150 active:scale-[0.98] ${
+                                isGameActive
+                                  ? "bg-content2 text-foreground font-medium"
+                                  : "text-default-500 hover:bg-content2/70 hover:text-foreground"
+                              }`}
+                            >
+                              <SidebarGameIcon
+                                iconUrl={game.iconUrl}
+                                coverUrl={game.coverUrl}
+                                title={game.title}
+                              />
+                              <span className="truncate flex-1 text-left">
+                                {game.title}
+                              </span>
+                              {isRunning && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           );
         })}

@@ -61,7 +61,7 @@ interface UpdateStoreState {
 
 export const useUpdateStore = create<UpdateStoreState>((set, get) => ({
   status: "idle",
-  currentVersion: "1.0.0",
+  currentVersion: "1.1.0",
   availableVersion: null,
   releaseNotes: null,
   releaseDate: null,

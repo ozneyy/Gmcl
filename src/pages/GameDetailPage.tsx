@@ -17,6 +17,7 @@ import {
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SourceBadge } from "@/components/ui/SourceBadge";
 import { GameMediaGallery } from "@/components/game/GameMediaGallery";
+import { ArtworkPickerModal } from "@/components/modals/ArtworkPickerModal";
 import { getSourceColor } from "@/lib/sourceColor";
 import { fetchSteamGameDetails, resolveGameHeroUrl } from "@/services/catalogApi";
 import { useGameReleases } from "@/hooks/useGameReleases";
@@ -28,12 +29,12 @@ import {
 } from "@/lib/freeToPlay";
 import { isTauri, pickDirectory, pickExecutableFile } from "@/services/tauriBridge";
 import {
-  ArrowLeft,
   ArrowSquareOut,
   Clock,
   DownloadSimple,
   FolderOpen,
   HardDrive,
+  Images,
   Lightning,
   LinkSimple,
   Play,
@@ -57,7 +58,7 @@ import { useTranslation } from "@/lib/i18n";
 
 export function GameDetailPage() {
   const { t, locale } = useTranslation();
-  const { selectedGameId, goBack, navigate, openReleasesModal, theme, colorTheme } = useUiStore();
+  const { selectedGameId, navigate, openReleasesModal, theme, colorTheme } = useUiStore();
   const {
     games,
     catalogCache,
@@ -76,6 +77,8 @@ export function GameDetailPage() {
   const [installPathInput, setInstallPathInput] = useState("");
   const [exePathInput, setExePathInput] = useState("");
   const [uninstallModalOpen, setUninstallModalOpen] = useState(false);
+  const [artworkModalOpen, setArtworkModalOpen] = useState(false);
+  const [logoError, setLogoError] = useState(false);
   const [deleteFiles, setDeleteFiles] = useState(false);
   const [uninstalling, setUninstalling] = useState(false);
   const [uninstallError, setUninstallError] = useState<string | null>(null);
@@ -91,6 +94,10 @@ export function GameDetailPage() {
   const { releases, loading: releasesLoading, hasSyncedSources } = useGameReleases(game);
 
   // Enrichissement automatique en français (synopsis, studio, genres, année, captures & vidéos) via Steam Store
+  useEffect(() => {
+    setLogoError(false);
+  }, [game?.id, game?.logoUrl]);
+
   useEffect(() => {
     if (!game || !game.steamAppId) {
       setMediaLoading(false);
@@ -150,16 +157,6 @@ export function GameDetailPage() {
 
   return (
     <div className="space-y-5 pb-8">
-      <Button
-        size="sm"
-        variant="light"
-        className="px-2 text-xs text-default-500 hover:text-foreground"
-        startContent={<ArrowLeft weight="fill" size="1.1em" className={accentIconClass} />}
-        onPress={() => goBack("library")}
-      >
-        {t("common.back")}
-      </Button>
-
       {/* Bannière Immersif Maîtrisé */}
       <section className="surface-card relative overflow-hidden min-h-[260px] flex items-end">
         {resolveGameHeroUrl(game) && (
@@ -194,9 +191,18 @@ export function GameDetailPage() {
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  {game.title}
-                </h1>
+                {game.logoUrl && !logoError ? (
+                  <img
+                    src={game.logoUrl}
+                    alt={game.title}
+                    onError={() => setLogoError(true)}
+                    className="max-h-14 max-w-[280px] object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]"
+                  />
+                ) : (
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+                    {game.title}
+                  </h1>
+                )}
                 <SourceBadge game={game} size="sm" surface="cover" />
               </div>
               <p className="text-xs text-default-500">
@@ -270,6 +276,17 @@ export function GameDetailPage() {
               onPress={openLocationModal}
             >
               {t("game.locationBtn")}
+            </Button>
+
+            <Button
+              variant="flat"
+              className="bg-content2/80 backdrop-blur-md font-medium"
+              startContent={
+                <Images weight="fill" size="1.1em" className={accentIconClass} />
+              }
+              onPress={() => setArtworkModalOpen(true)}
+            >
+              {t("artwork.customizeBtn")}
             </Button>
 
             {!freeDownloadUrl && (
@@ -789,6 +806,12 @@ export function GameDetailPage() {
           )}
         </ModalContent>
       </Modal>
+
+      <ArtworkPickerModal
+        game={game}
+        isOpen={artworkModalOpen}
+        onClose={() => setArtworkModalOpen(false)}
+      />
     </div>
   );
 }

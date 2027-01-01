@@ -83,6 +83,16 @@ interface AppState {
     game: Game,
     payload: { installPath: string; exePath?: string }
   ) => void;
+  updateGameArtwork: (
+    gameId: string,
+    artwork: {
+      coverUrl?: string;
+      heroUrl?: string;
+      logoUrl?: string;
+      iconUrl?: string;
+      sgdbGameId?: number;
+    }
+  ) => void;
   removeGame: (
     gameId: string,
     options?: { deleteFiles?: boolean }
@@ -120,10 +130,14 @@ interface AppState {
 
 const USE_MOCK_DEFAULTS = !isTauri() || import.meta.env.DEV;
 const enrichmentInFlight = new Set<string>();
+const iconEnrichmentAttempted = new Set<string>();
 
 function needsMetadataEnrichment(g: Game): boolean {
   if (!g.installed && g.source === "source") return false;
   if (!g.coverUrl?.trim()) return true;
+  if (g.installed && !g.iconUrl?.trim() && !iconEnrichmentAttempted.has(g.id)) {
+    return true;
+  }
   if (
     !g.description ||
     g.description.startsWith("Jeu détecté automatiquement") ||
@@ -1113,11 +1127,18 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     for (const target of targets) {
       enrichmentInFlight.add(target.id);
+      iconEnrichmentAttempted.add(target.id);
       try {
+        const currentSettings = get().settings;
         const patch = await resolveMetadataForTitle(
           target.title,
           target.source,
-          target.steamAppId > 0 ? target.steamAppId : undefined
+          target.steamAppId > 0 ? target.steamAppId : undefined,
+          undefined,
+          {
+            proxyUrl: currentSettings.sgdbProxyUrl,
+            animated: currentSettings.sgdbPreferAnimated,
+          }
         );
         if (!patch) continue;
 
@@ -1129,6 +1150,9 @@ export const useAppStore = create<AppState>((set, get) => ({
               ...g,
               coverUrl: patch.coverUrl || g.coverUrl,
               heroUrl: patch.heroUrl || g.heroUrl,
+              logoUrl: patch.logoUrl || g.logoUrl,
+              iconUrl: patch.iconUrl || g.iconUrl,
+              sgdbGameId: patch.sgdbGameId ?? g.sgdbGameId,
               developer: patch.developer || g.developer,
               releaseYear: patch.releaseYear || g.releaseYear,
               genres: patch.genres?.length ? patch.genres : g.genres,
@@ -1161,5 +1185,42 @@ export const useAppStore = create<AppState>((set, get) => ({
       games: mode === "empty" ? [] : INITIAL_GAMES,
       runningGameId: null,
     });
+  },
+
+  updateGameArtwork: (gameId, artwork) => {
+    let persisted: Game | undefined;
+    set((state) => {
+      const nextGames = state.games.map((g) => {
+        if (g.id !== gameId) return g;
+        const merged: Game = {
+          ...g,
+          ...(artwork.coverUrl !== undefined ? { coverUrl: artwork.coverUrl } : {}),
+          ...(artwork.heroUrl !== undefined ? { heroUrl: artwork.heroUrl } : {}),
+          ...(artwork.logoUrl !== undefined ? { logoUrl: artwork.logoUrl } : {}),
+          ...(artwork.iconUrl !== undefined ? { iconUrl: artwork.iconUrl } : {}),
+          ...(artwork.sgdbGameId !== undefined ? { sgdbGameId: artwork.sgdbGameId } : {}),
+        };
+        persisted = merged;
+        return merged;
+      });
+      const cached = state.catalogCache[gameId];
+      const nextCache = cached
+        ? {
+            ...state.catalogCache,
+            [gameId]: {
+              ...cached,
+              ...(artwork.coverUrl !== undefined ? { coverUrl: artwork.coverUrl } : {}),
+              ...(artwork.heroUrl !== undefined ? { heroUrl: artwork.heroUrl } : {}),
+              ...(artwork.logoUrl !== undefined ? { logoUrl: artwork.logoUrl } : {}),
+              ...(artwork.iconUrl !== undefined ? { iconUrl: artwork.iconUrl } : {}),
+              ...(artwork.sgdbGameId !== undefined ? { sgdbGameId: artwork.sgdbGameId } : {}),
+            },
+          }
+        : state.catalogCache;
+      return { games: nextGames, catalogCache: nextCache };
+    });
+    if (persisted) {
+      void dbUpsertGame(persisted);
+    }
   },
 }));

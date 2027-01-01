@@ -489,3 +489,59 @@ export async function sgdbGetArtwork(
     proxyUrl: options?.proxyUrl?.trim() ? options.proxyUrl.trim() : null,
   });
 }
+
+// ── Logs applicatifs ─────────────────────────────────────────────────────────
+
+export type LogLevel = "DEBUG" | "INFO" | "WARN" | "ERROR" | "FATAL";
+
+export interface LogInfo {
+  path: string;
+  dir: string;
+  sizeBytes: number;
+  lineCount: number;
+}
+
+export async function logWrite(
+  level: LogLevel,
+  target: string,
+  message: string,
+  details?: string
+): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await invoke("log_write", {
+      level,
+      target,
+      message,
+      details: details ?? null,
+    });
+  } catch {
+    // Ne jamais bloquer ou boucler si le logger échoue
+  }
+}
+
+export async function logGetInfo(): Promise<LogInfo | null> {
+  if (!isTauri()) return null;
+  return invoke<LogInfo>("log_get_info");
+}
+
+export async function logReadRecent(
+  maxLines = 250,
+  levelFilter?: string
+): Promise<string[]> {
+  if (!isTauri()) return [];
+  return invoke<string[]>("log_read_recent", {
+    maxLines,
+    levelFilter: levelFilter && levelFilter !== "ALL" ? levelFilter : null,
+  });
+}
+
+export async function logClear(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("log_clear");
+}
+
+export async function logOpenFolder(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("log_open_folder");
+}

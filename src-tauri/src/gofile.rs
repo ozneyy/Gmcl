@@ -218,7 +218,7 @@ async fn website_token_secret(client: &reqwest::Client) -> Result<String, String
                 return Ok(secret);
             }
             Err(error) => {
-                eprintln!("[Gofile] Échec script WT depuis {url}: {error}");
+                log_warn!("gofile", "Échec script WT depuis {url}: {error}");
                 last = Err(error);
             }
         }

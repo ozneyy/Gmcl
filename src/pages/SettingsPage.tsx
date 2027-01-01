@@ -11,6 +11,7 @@ import {
   Tabs,
 } from "@heroui/react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { LogsCard } from "@/components/settings/LogsCard";
 import {
   ArrowCircleUp,
   ArrowSquareOut,
@@ -52,6 +53,8 @@ import {
   COLOR_THEMES,
   type ThemeCategory,
 } from "@/lib/themes";
+import { getThemeOverrideKey, resolveThemeTokens } from "@/lib/themeColorUtils";
+import { ThemeColorEditor } from "@/components/settings/ThemeColorEditor";
 import type {
   FpsOverlayFontSize,
   FpsOverlayMode,
@@ -78,6 +81,7 @@ export function SettingsPage() {
     setTheme,
     colorTheme,
     setColorTheme,
+    customThemeOverrides,
     cardStyle,
     setCardStyle,
     dividerStyle,
@@ -806,65 +810,6 @@ export function SettingsPage() {
         {/* Onglet Apparence */}
         <Tab key="appearance" title={t("settings.tab.appearance")}>
           <div className="space-y-4 pt-2">
-            {/* Carte Langue */}
-            <Card shadow="none" className="surface-card">
-              <CardBody className="p-4 space-y-3">
-                <div>
-                  <div className="text-sm font-semibold flex items-center gap-2">
-                    <Globe weight="fill" size="1.15em" className={accentIconClass} />
-                    {t("settings.language.title")}
-                  </div>
-                  <p className="text-[11px] text-default-500 mt-0.5">
-                    {t("settings.language.desc")}
-                  </p>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {(
-                    [
-                      {
-                        id: "en" as Locale,
-                        label: t("settings.language.en"),
-                        sub: t("settings.language.enSub"),
-                        code: "EN",
-                      },
-                      {
-                        id: "fr" as Locale,
-                        label: t("settings.language.fr"),
-                        sub: t("settings.language.frSub"),
-                        code: "FR",
-                      },
-                    ] as const
-                  ).map((lang) => (
-                    <button
-                      key={lang.id}
-                      type="button"
-                      onClick={() => setLocale(lang.id)}
-                      className={`surface-subcard rounded-xl p-3 flex items-center justify-between text-left transition-all ${
-                        locale === lang.id ? "ring-2 ring-primary" : ""
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <span className="w-7 h-7 rounded-lg bg-content2 flex items-center justify-center text-[11px] font-mono font-semibold text-foreground">
-                          {lang.code}
-                        </span>
-                        <span>
-                          <span className="block text-sm font-semibold text-foreground">
-                            {lang.label}
-                          </span>
-                          <span className="block text-[11px] text-default-500">
-                            {lang.sub}
-                          </span>
-                        </span>
-                      </span>
-                      {locale === lang.id && (
-                        <CheckCircle weight="fill" size="1.15em" className="text-primary" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </CardBody>
-            </Card>
-
             <Card shadow="none" className="surface-card">
               <CardBody className="p-4 space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -893,10 +838,22 @@ export function SettingsPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   {visibleThemes.map((ct) => {
                     const active = colorTheme === ct.id;
-                    const preview = ct[theme];
-                    const previewBg = preview.cardTop.startsWith("linear-gradient")
-                      ? preview.cardTop
-                      : `linear-gradient(180deg, ${preview.cardTop} 0%, ${preview.cardBottom} 100%)`;
+                    const preview = resolveThemeTokens(
+                      ct,
+                      theme,
+                      customThemeOverrides[getThemeOverrideKey(ct.id, theme)]
+                    );
+                    const chromeBg =
+                      preview.splitChrome === "dark-chrome"
+                        ? "#111113"
+                        : preview.splitChrome === "obsidian-chrome"
+                          ? "#070709"
+                          : `hsl(${preview.content2Hsl})`;
+                    const chromePill =
+                      preview.splitChrome === "dark-chrome"
+                        ? "#ffffff"
+                        : `hsl(${preview.primaryHsl})`;
+                    const isSwiss = preview.surfaceStyle === "swiss";
 
                     return (
                       <button
@@ -907,36 +864,76 @@ export function SettingsPage() {
                           active ? "ring-2 ring-primary" : ""
                         }`}
                       >
-                        {/* Mini-aperçu de la couleur de carte du thème */}
+                        {/* Mini-maquette UI plate : Chrome + Canvas + Carte + Rôles C1/C2/C3 */}
                         <div
-                          className="h-9 rounded-lg mb-2 p-2 flex items-center justify-between relative overflow-hidden"
+                          className={`h-10 mb-2 flex overflow-hidden relative ${
+                            isSwiss ? "rounded-[5px]" : "rounded-lg"
+                          }`}
                           style={{
-                            background: previewBg,
-                            boxShadow: `inset 0 1px 0 0 ${preview.cardSpec}, 0 0 0 1px ${preview.cardRing}`,
+                            backgroundColor: `rgb(${preview.bgRgb})`,
+                            boxShadow: `0 0 0 1px ${preview.cardRing}`,
                           }}
                         >
-                          {preview.cardAccentBar !== "none" && (
+                          {/* Mini Sidebar (Chrome) */}
+                          <div
+                            className="w-6 shrink-0 p-1.5 flex flex-col gap-1 border-r"
+                            style={{
+                              backgroundColor: chromeBg,
+                              borderColor: preview.cardRing,
+                            }}
+                          >
                             <span
-                              className="absolute top-0 left-2 right-2 h-[2px] opacity-85"
-                              style={{ background: preview.cardAccentBar }}
+                              className="h-1.5 w-full rounded-[2px]"
+                              style={{ backgroundColor: chromePill }}
                             />
-                          )}
-                          <div className="flex items-center -space-x-1">
-                            {ct.swatches.map((hex, idx) => (
+                            <span
+                              className="h-1 w-2.5 rounded-[2px] opacity-65"
+                              style={{ backgroundColor: preview.iconHex }}
+                            />
+                            {preview.tertiaryHex && (
                               <span
-                                key={`${ct.id}-${idx}`}
-                                className="w-4 h-4 rounded-full ring-1 ring-black/30"
-                                style={{ backgroundColor: hex }}
+                                className="h-1 w-2 rounded-[2px] mt-auto"
+                                style={{ backgroundColor: preview.tertiaryHex }}
                               />
-                            ))}
+                            )}
                           </div>
-                          {active && (
-                            <CheckCircle
-                              weight="fill"
-                              size="1.05em"
-                              className="text-primary"
-                            />
-                          )}
+
+                          {/* Mini Workspace + Carte plate */}
+                          <div className="flex-1 p-1.5 flex items-center justify-between gap-1.5 min-w-0">
+                            <div
+                              className={`flex-1 h-full px-1.5 flex items-center justify-between ${
+                                isSwiss ? "rounded-[3px]" : "rounded-md"
+                              }`}
+                              style={{
+                                backgroundColor: preview.cardBottom,
+                                boxShadow: `0 0 0 1px ${preview.cardRing}`,
+                              }}
+                            >
+                              <div className="flex items-center gap-1">
+                                <span
+                                  className="h-2.5 w-5 rounded-[3px]"
+                                  style={{ backgroundColor: `hsl(${preview.primaryHsl})` }}
+                                />
+                                <span
+                                  className="w-2 h-2 rounded-full"
+                                  style={{ backgroundColor: preview.iconHex }}
+                                />
+                                {preview.tertiaryHex && (
+                                  <span
+                                    className="w-2 h-2 rounded-full"
+                                    style={{ backgroundColor: preview.tertiaryHex }}
+                                  />
+                                )}
+                              </div>
+                              {active && (
+                                <CheckCircle
+                                  weight="fill"
+                                  size="0.95em"
+                                  className="text-primary shrink-0"
+                                />
+                              )}
+                            </div>
+                          </div>
                         </div>
 
                         <div className="text-xs font-semibold text-foreground truncate">
@@ -949,6 +946,8 @@ export function SettingsPage() {
                     );
                   })}
                 </div>
+
+                <ThemeColorEditor accentIconClass={accentIconClass} />
               </CardBody>
             </Card>
 
@@ -1425,15 +1424,6 @@ export function SettingsPage() {
                   </p>
                 )}
 
-                <Input
-                  size="sm"
-                  variant="flat"
-                  placeholder={t("sgdb.proxyPlaceholder")}
-                  value={settings.sgdbProxyUrl ?? ""}
-                  onValueChange={(v) => updateSettings({ sgdbProxyUrl: v })}
-                  classNames={{ input: "font-mono text-xs" }}
-                />
-
                 {sgdbFeedback && (
                   <div
                     className={`rounded-xl border p-2.5 text-[11px] ${
@@ -1479,6 +1469,9 @@ export function SettingsPage() {
                 </div>
               </CardBody>
             </Card>
+
+            {/* Journaux applicatifs (Logs) */}
+            <LogsCard accentIconClass={accentIconClass} />
           </div>
         </Tab>
       </Tabs>

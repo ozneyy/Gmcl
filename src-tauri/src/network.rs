@@ -92,10 +92,14 @@ pub async fn net_fetch_steam_store(
         .header(ACCEPT, "application/json")
         .send()
         .await
-        .map_err(|e| format!("Erreur réseau Steam Store: {e}"))?;
+        .map_err(|e| {
+            log_error!("network", "Erreur réseau Steam Store ({clean}): {e}");
+            format!("Erreur réseau Steam Store: {e}")
+        })?;
 
     let status = res.status();
     if !status.is_success() {
+        log_warn!("network", "Steam Store HTTP {} pour {clean}", status.as_u16());
         return Err(format!("Steam Store HTTP {}", status.as_u16()));
     }
     res.text()
@@ -162,7 +166,10 @@ pub async fn net_fetch_source_json(
         .headers(headers)
         .send()
         .await
-        .map_err(|e| format!("Erreur réseau source: {e}"))?;
+        .map_err(|e| {
+            log_error!("network", "Erreur réseau source ({url}): {e}");
+            format!("Erreur réseau source: {e}")
+        })?;
 
     let status = res.status().as_u16();
     let res_etag = res
@@ -187,6 +194,7 @@ pub async fn net_fetch_source_json(
     }
 
     if !(200..300).contains(&status) {
+        log_warn!("network", "Source HTTP {status} pour {url}");
         return Err(format!("HTTP {status} lors du téléchargement de la source"));
     }
 

@@ -141,7 +141,11 @@ export function Sidebar() {
       }`}
     >
       {/* Navigation principale */}
-      <nav className="flex flex-col gap-1 min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <nav
+        className={`flex flex-col gap-1 min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${
+          sidebarCollapsed ? "no-scrollbar" : ""
+        }`}
+      >
         {!sidebarCollapsed && (
           <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-default-400">
             {t("nav.section")}
@@ -260,7 +264,7 @@ export function Sidebar() {
                     className="overflow-hidden"
                   >
                     {sidebarCollapsed ? (
-                      <div className="mt-1 mb-1 w-full flex flex-col items-center gap-1 max-h-[240px] overflow-y-auto overflow-x-hidden py-1 px-0.5">
+                      <div className="mt-1 mb-1 w-full flex flex-col items-center gap-1 max-h-[240px] overflow-y-auto overflow-x-hidden py-1 no-scrollbar">
                         {sortedGames.map((game) => {
                           const isGameActive =
                             route === "game" && selectedGameId === game.id;
@@ -322,9 +326,11 @@ export function Sidebar() {
                               <span className="truncate flex-1 text-left">
                                 {game.title}
                               </span>
-                              {isRunning && (
+                              {isRunning ? (
                                 <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" />
-                              )}
+                              ) : isGameActive ? (
+                                <span className="w-1.5 h-1.5 rounded-full gmcl-tertiary-dot shrink-0" />
+                              ) : null}
                             </button>
                           );
                         })}
@@ -374,7 +380,7 @@ export function Sidebar() {
                 className={primaryDownload ? accentIconClass : "text-default-400"}
               />
               {primaryDownload && (
-                <span className="text-[9px] font-mono tabular-nums leading-none text-foreground">
+                <span className="text-[9px] font-mono tabular-nums leading-none gmcl-tertiary-text font-semibold">
                   {primaryDownloadPct}%
                 </span>
               )}

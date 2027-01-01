@@ -1552,11 +1552,30 @@ pub fn spawn_game_process(mut req: LaunchGameRequest, app: AppHandle) -> Result<
 
 #[tauri::command]
 pub async fn launch_game(req: LaunchGameRequest, app: AppHandle) -> Result<u32, String> {
-    spawn_game_process(req, app)
+    log_info!(
+        "launcher",
+        "Lancement jeu id={} exe={:?} install={:?} source={:?} uri={:?}",
+        req.game_id,
+        req.exe_path,
+        req.install_path,
+        req.source,
+        req.launch_uri
+    );
+    match spawn_game_process(req, app) {
+        Ok(pid) => {
+            log_info!("launcher", "Jeu lancé avec succès (pid={pid})");
+            Ok(pid)
+        }
+        Err(e) => {
+            log_error!("launcher", "Échec lancement jeu: {e}");
+            Err(e)
+        }
+    }
 }
 
 #[tauri::command]
 pub fn stop_game(launcher: State<'_, LauncherState>) -> Result<(), String> {
+    log_info!("launcher", "Arrêt du jeu actif demandé");
     let mut guard = launcher
         .active
         .lock()
@@ -1576,6 +1595,10 @@ pub async fn uninstall_game(
     delete_files: bool,
     launcher: State<'_, LauncherState>,
 ) -> Result<(), String> {
+    log_info!(
+        "launcher",
+        "Désinstallation jeu id={game_id} delete_files={delete_files} path={install_path:?}"
+    );
     let kill_tx = {
         let mut guard = launcher
             .active

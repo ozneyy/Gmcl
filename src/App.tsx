@@ -18,6 +18,7 @@ import { useUiStore } from "@/stores/useUiStore";
 import { useAppStore } from "@/stores/useAppStore";
 import { useUpdateStore } from "@/stores/useUpdateStore";
 import { getColorTheme } from "@/lib/themes";
+import { getThemeOverrideKey, resolveThemeTokens } from "@/lib/themeColorUtils";
 import {
   isTauri,
   onDownloadCompleted,
@@ -42,6 +43,7 @@ export default function App() {
     fontFamily,
     theme,
     colorTheme,
+    customThemeOverrides,
     cardStyle,
     badgeStyle,
     dividerStyle,
@@ -150,14 +152,20 @@ export default function App() {
     root.classList.remove("dark", "light");
     root.classList.add(theme);
 
-    const tokens = getColorTheme(colorTheme)[theme];
+    const themeDef = getColorTheme(colorTheme);
+    const override = customThemeOverrides[getThemeOverrideKey(colorTheme, theme)];
+    const tokens = resolveThemeTokens(themeDef, theme, override);
     const linearBg = tokens.cardTop.startsWith("linear-gradient")
       ? tokens.cardTop
-      : `linear-gradient(180deg, ${tokens.cardTop} 0%, ${tokens.cardBottom} 100%)`;
+      : tokens.cardTop === tokens.cardBottom
+        ? tokens.cardTop
+        : `linear-gradient(180deg, ${tokens.cardTop} 0%, ${tokens.cardBottom} 100%)`;
     const content4Hsl = shiftHslLightness(
       tokens.content3Hsl,
       theme === "dark" ? 5 : -6
     );
+    const tertiaryHex = tokens.tertiaryHex ?? tokens.iconHex;
+    const tertiaryHsl = tokens.tertiaryHsl ?? tokens.primaryHsl;
 
     root.style.setProperty("--heroui-primary", tokens.primaryHsl);
     root.style.setProperty("--heroui-primary-500", tokens.primaryHsl);
@@ -203,15 +211,19 @@ export default function App() {
     root.style.setProperty("--gmcl-card-accent-bar", tokens.cardAccentBar);
     root.style.setProperty("--gmcl-subcard-bg", tokens.subcardBg);
     root.style.setProperty("--gmcl-accent", tokens.iconHex);
+    root.style.setProperty("--gmcl-tertiary", tertiaryHex);
+    root.style.setProperty("--gmcl-tertiary-hsl", tertiaryHsl);
     root.style.setProperty("--gmcl-bg-rgb", tokens.bgRgb);
 
     root.setAttribute(
       "data-has-accent-bar",
       tokens.cardAccentBar !== "none" ? "true" : "false"
     );
+    root.setAttribute("data-theme-category", themeDef.category);
     root.setAttribute("data-split-chrome", tokens.splitChrome ?? "none");
-    root.setAttribute("data-card-invert", tokens.cardInvert ?? "none");
-  }, [theme, colorTheme]);
+    root.setAttribute("data-surface-style", tokens.surfaceStyle ?? "default");
+    root.removeAttribute("data-card-invert");
+  }, [theme, colorTheme, customThemeOverrides]);
 
   // Synchronisation de la langue sur <html lang="...">
   useEffect(() => {

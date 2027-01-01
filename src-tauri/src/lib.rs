@@ -1,3 +1,5 @@
+#[macro_use]
+mod logger;
 mod db;
 mod debrid;
 mod downloads;
@@ -22,6 +24,7 @@ use fps_monitor::{
     FpsMonitorState,
 };
 use launcher::{launch_game, stop_game, uninstall_game, LauncherState};
+use logger::{log_clear, log_get_info, log_open_folder, log_read_recent, log_write};
 use network::{net_fetch_source_json, net_fetch_steam_store, net_fetch_steamspy, NetworkState};
 use scanner::{scan_games_folder, scan_launcher_games};
 use sgdb::{
@@ -127,6 +130,7 @@ fn get_disk_space(path: String) -> Result<DiskSpaceInfo, String> {
 
 #[tauri::command]
 fn app_quit(app: tauri::AppHandle) {
+    log_info!("app", "Fermeture de Gmcl demandée (app_quit)");
     if let Some(fps) = app.try_state::<Arc<FpsMonitorState>>() {
         fps.shutdown();
     }
@@ -135,6 +139,7 @@ fn app_quit(app: tauri::AppHandle) {
 
 #[tauri::command]
 fn prepare_for_update(app: tauri::AppHandle) {
+    log_info!("app", "Préparation pour mise à jour (arrêt FPS monitor)");
     if let Some(fps) = app.try_state::<Arc<FpsMonitorState>>() {
         fps.shutdown();
     }
@@ -237,12 +242,27 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let db_path = app
+            let app_data_dir = app
                 .path()
                 .app_data_dir()
-                .map_err(|e| format!("Impossible de résoudre app_data_dir: {e}"))?
-                .join("gmcl.db");
-            let db_state = DbState::open(&db_path)?;
+                .map_err(|e| format!("Impossible de résoudre app_data_dir: {e}"))?;
+
+            let version = app.package_info().version.to_string();
+            if let Err(e) = logger::init(&app_data_dir, &version) {
+                eprintln!("[logger] Échec initialisation logger: {e}");
+            }
+
+            let db_path = app_data_dir.join("gmcl.db");
+            let db_state = match DbState::open(&db_path) {
+                Ok(state) => {
+                    log_info!("db", "Base SQLite ouverte: {}", db_path.display());
+                    state
+                }
+                Err(e) => {
+                    log_error!("db", "Échec ouverture SQLite ({}): {e}", db_path.display());
+                    return Err(e.into());
+                }
+            };
             app.manage(db_state);
 
             let menu = build_tray_menu(app.handle())?;
@@ -337,7 +357,12 @@ pub fn run() {
             sgdb_test_connection,
             sgdb_search_games,
             sgdb_get_game_by_steam_id,
-            sgdb_get_artwork
+            sgdb_get_artwork,
+            log_write,
+            log_get_info,
+            log_read_recent,
+            log_clear,
+            log_open_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gmcl Tauri application");

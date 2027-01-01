@@ -23,6 +23,7 @@ import {
 import { useAppStore } from "@/stores/useAppStore";
 import { useUiStore } from "@/stores/useUiStore";
 import { getColorTheme } from "@/lib/themes";
+import { getThemeOverrideKey, resolveThemeTokens } from "@/lib/themeColorUtils";
 import { formatBytes, formatDownloadEngine, formatEta, formatSpeed } from "@/lib/format";
 import { getSourceColor } from "@/lib/sourceColor";
 import { useTranslation } from "@/lib/i18n";
@@ -30,12 +31,16 @@ import { useTranslation } from "@/lib/i18n";
 export function DownloadsPage() {
   const { downloads, speedHistory, togglePauseDownload, cancelDownload } =
     useAppStore();
-  const { theme, colorTheme } = useUiStore();
+  const { theme, colorTheme, customThemeOverrides } = useUiStore();
   const { t, locale } = useTranslation();
 
   const isLight = theme === "light";
   const accentIconClass = "accent-icon";
-  const palette = getColorTheme(colorTheme)[theme];
+  const palette = resolveThemeTokens(
+    getColorTheme(colorTheme),
+    theme,
+    customThemeOverrides[getThemeOverrideKey(colorTheme, theme)]
+  );
 
   const currentSpeedBytes = downloads.reduce(
     (acc, d) => acc + (d.status === "downloading" ? d.speedBytesPerSec : 0),
@@ -79,7 +84,7 @@ export function DownloadsPage() {
           >
             {formatSpeed(currentSpeedBytes, locale)}
           </StatusBadge>
-          <StatusBadge size="sm" tone="default" mono>
+          <StatusBadge size="sm" tone="tertiary" mono>
             {t("downloads.peak", { speed: peakMbps.toFixed(1) })}
           </StatusBadge>
           <StatusBadge size="sm" tone="default" mono>
@@ -109,8 +114,8 @@ export function DownloadsPage() {
               >
                 <defs>
                   <linearGradient id="speedGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={chartFillColor} stopOpacity={0.38} />
-                    <stop offset="95%" stopColor={palette.chartFillEnd} stopOpacity={0.03} />
+                    <stop offset="5%" stopColor={chartFillColor} stopOpacity={0.24} />
+                    <stop offset="95%" stopColor={chartFillColor} stopOpacity={0.01} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
@@ -141,6 +146,11 @@ export function DownloadsPage() {
                   stroke={chartStrokeColor}
                   strokeWidth={2}
                   fill="url(#speedGrad)"
+                  activeDot={{
+                    r: 4,
+                    fill: palette.tertiaryHex ?? chartStrokeColor,
+                    strokeWidth: 0,
+                  }}
                   isAnimationActive={false}
                 />
               </AreaChart>

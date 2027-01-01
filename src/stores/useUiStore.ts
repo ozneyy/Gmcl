@@ -9,6 +9,11 @@ import type {
   ThemeMode,
 } from "@/types/gmcl";
 import { COLOR_THEMES, type ColorThemeId } from "@/lib/themes";
+import {
+  getThemeOverrideKey,
+  type CustomThemeColors,
+  type CustomThemeField,
+} from "@/lib/themeColorUtils";
 
 export const FONT_FAMILY_ORDER: FontFamilyMode[] = ["geist", "inter", "system"];
 
@@ -159,6 +164,7 @@ interface UiState {
   fontFamily: FontFamilyMode;
   theme: ThemeMode;
   colorTheme: ColorThemeId;
+  customThemeOverrides: Record<string, CustomThemeColors>;
   cardStyle: CardStyleMode;
   badgeStyle: BadgeStyleMode;
   dividerStyle: DividerStyleMode;
@@ -182,6 +188,13 @@ interface UiState {
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
   setColorTheme: (colorTheme: ColorThemeId) => void;
+  setCustomThemeColor: (
+    themeId: ColorThemeId,
+    mode: ThemeMode,
+    field: CustomThemeField,
+    hex: string | undefined
+  ) => void;
+  resetCustomThemeColors: (themeId: ColorThemeId, mode: ThemeMode) => void;
   setCardStyle: (style: CardStyleMode) => void;
   cycleCardStyle: () => void;
   setBadgeStyle: (style: BadgeStyleMode) => void;
@@ -235,6 +248,18 @@ const getInitialColorTheme = (): ColorThemeId => {
   return COLOR_THEMES.some((t) => t.id === saved) ? (saved as ColorThemeId) : "slate";
 };
 
+const getInitialCustomThemeOverrides = (): Record<string, CustomThemeColors> => {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = localStorage.getItem("gmcl_custom_theme_overrides");
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
 const getInitialCardStyle = (): CardStyleMode => {
   if (typeof window === "undefined") return "linear";
   const saved = localStorage.getItem("gmcl_card_style");
@@ -272,6 +297,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   fontFamily: getInitialFontFamily(),
   theme: getInitialTheme(),
   colorTheme: getInitialColorTheme(),
+  customThemeOverrides: getInitialCustomThemeOverrides(),
   cardStyle: getInitialCardStyle(),
   badgeStyle: getInitialBadgeStyle(),
   dividerStyle: getInitialDividerStyle(),
@@ -326,6 +352,35 @@ export const useUiStore = create<UiState>((set, get) => ({
   setColorTheme: (colorTheme) => {
     localStorage.setItem("gmcl_color_theme", colorTheme);
     set({ colorTheme });
+  },
+
+  setCustomThemeColor: (themeId, mode, field, hex) => {
+    const key = getThemeOverrideKey(themeId, mode);
+    const prev = get().customThemeOverrides;
+    const current = { ...(prev[key] ?? {}) };
+    if (hex) {
+      current[field] = hex;
+    } else {
+      delete current[field];
+    }
+    const next = { ...prev };
+    if (Object.keys(current).length > 0) {
+      next[key] = current;
+    } else {
+      delete next[key];
+    }
+    localStorage.setItem("gmcl_custom_theme_overrides", JSON.stringify(next));
+    set({ customThemeOverrides: next });
+  },
+
+  resetCustomThemeColors: (themeId, mode) => {
+    const key = getThemeOverrideKey(themeId, mode);
+    const prev = get().customThemeOverrides;
+    if (!prev[key]) return;
+    const next = { ...prev };
+    delete next[key];
+    localStorage.setItem("gmcl_custom_theme_overrides", JSON.stringify(next));
+    set({ customThemeOverrides: next });
   },
 
   setCardStyle: (cardStyle) => {

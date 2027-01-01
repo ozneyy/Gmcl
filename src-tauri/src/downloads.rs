@@ -301,6 +301,16 @@ pub async fn download_start(
     };
     let dest_folder = base_dir.join(&game_folder_name);
 
+    log_info!(
+        "downloads",
+        "Démarrage téléchargement id={id} jeu=\"{}\" protocole={} source=\"{}\" dest=\"{}\" uri={}",
+        req.game_title,
+        req.protocol,
+        req.source_name,
+        dest_folder.display(),
+        req.uri
+    );
+
     let engine = match (req.protocol.as_str(), req.debrid_provider_id.as_deref()) {
         ("debrid", Some("realdebrid")) => "aria2c (Real-Debrid)".to_string(),
         ("debrid", _) => "aria2c (TorBox)".to_string(),
@@ -365,6 +375,10 @@ pub async fn download_start(
         .await;
 
         if let Err(err_msg) = outcome {
+            log_error!(
+                "downloads",
+                "Échec téléchargement id={task_id}: {err_msg}"
+            );
             let mut guard = tasks_arc.lock().await;
             if let Some(t) = guard.get_mut(&task_id) {
                 if t.status != "cancelled" {
@@ -419,6 +433,7 @@ pub async fn download_cancel(
     app: AppHandle,
     dm: State<'_, DownloadManagerState>,
 ) -> Result<(), String> {
+    log_info!("downloads", "Annulation téléchargement id={download_id}");
     {
         let mut ctrls = dm.controls.lock().await;
         if let Some(ctrl) = ctrls.remove(&download_id) {
@@ -451,12 +466,12 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
     let parsed = url::Url::parse(trimmed).map_err(|_| "URL DDL invalide".to_string())?;
     let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
 
-    eprintln!("[DDL DEBUG] resolve_ddl_hoster: url={trimmed}, host={host}");
+    log_debug!("downloads", "resolve_ddl_hoster: url={trimmed}, host={host}");
 
-    // 1. Gofile, FileDitch, MegaDB â†’ protégés par Cloudflare Turnstile
+    // 1. Gofile, FileDitch, MegaDB → protégés par Cloudflare Turnstile
     // On passe l'URL brute à aria2c qui a un meilleur support HTTP
     if host.contains("gofile.io") || host.contains("fileditch") || host.contains("fileditchfiles") || host.contains("megadb") {
-        eprintln!("[DDL DEBUG] â†’ Hébergeur protégé Cloudflare, URL brute vers aria2c");
+        log_debug!("downloads", "Hébergeur protégé Cloudflare ({host}), URL brute vers aria2c");
         return Ok(ResolvedDdl {
             url: trimmed.to_string(),
             headers: vec![
@@ -469,7 +484,7 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
 
     // 2. Pixeldrain (pixeldrain.com/u/<id>)
     if host.contains("pixeldrain.com") {
-        eprintln!("[DDL DEBUG] â†’ Pixeldrain handler");
+        log_debug!("downloads", "Handler Pixeldrain");
         if let Some(id) = parsed.path().strip_prefix("/u/").filter(|s| !s.is_empty()) {
             let clean_id = id.split('/').next().unwrap_or(id);
             return Ok(ResolvedDdl {
@@ -482,7 +497,7 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
 
     // 3. Buzzheavier (buzzheavier.com/<id>, bzzhr.co/<id>, bzzhr.to/<id>)
     if host.contains("buzzheavier.com") || host.contains("bzzhr.co") || host.contains("bzzhr.to") {
-        eprintln!("[DDL DEBUG] â†’ Buzzheavier handler");
+        log_debug!("downloads", "Handler Buzzheavier");
         let base = trimmed.trim_end_matches('/');
         let dl_endpoint = if base.ends_with("/download") {
             base.to_string()
@@ -514,7 +529,7 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
 
     // 4. FuckingFast (fuckingfast.co/<id>)
     if host.contains("fuckingfast.co") {
-        eprintln!("[DDL DEBUG] â†’ FuckingFast handler");
+        log_debug!("downloads", "Handler FuckingFast");
         let html = client
             .get(trimmed)
             .send()
@@ -534,7 +549,7 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
 
     // 5. MediaFire (mediafire.com/file/...)
     if host.contains("mediafire.com") {
-        eprintln!("[DDL DEBUG] â†’ MediaFire handler");
+        log_debug!("downloads", "Handler MediaFire");
         let html = client
             .get(trimmed)
             .send()
@@ -555,7 +570,7 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
         }
     }
 
-    eprintln!("[DDL DEBUG] â†’ Aucun handler spécifique, fallback DDL avec headers par défaut");
+    log_debug!("downloads", "Aucun handler DDL spécifique pour {host}, fallback headers par défaut");
     // Headers par défaut pour éviter les 403 sur la plupart des hébergeurs
     let default_headers = vec![
         ("Referer".to_string(), trimmed.to_string()),
@@ -649,7 +664,7 @@ async fn run_download_pipeline(
 
         // FileDitch / MegaDB : aucun résolveur connu (Hydra ne les gère pas non plus).
         if host.contains("fileditch") || host.contains("fileditchfiles") || host.contains("megadb") {
-            eprintln!("[DDL DEBUG] → Hébergeur protégé Cloudflare, ouverture navigateur");
+            log_warn!("downloads", "Hébergeur protégé Cloudflare ({host}), ouverture dans le navigateur");
             let _ = app.opener().open_url(&req.uri, None::<&str>);
             return Err(
                 "Hébergeur protégé par Cloudflare Turnstile. Le lien a été ouvert dans votre navigateur — téléchargez le fichier là-bas, puis ajoutez-le à votre bibliothèque.".into(),
@@ -659,7 +674,7 @@ async fn run_download_pipeline(
         let resolved = if host.contains("gofile.io") {
             // Gofile : résolution native via l'API (moteur JS rquickjs, comme Hydra).
             let (dl_url, token) = gofile::resolve(&net.download_client, &req.uri).await?;
-            eprintln!("[DDL DEBUG] Gofile résolu: {dl_url}");
+            log_info!("downloads", "Gofile résolu: {dl_url}");
             ResolvedDdl {
                 url: dl_url,
                 headers: vec![("Cookie".to_string(), format!("accountToken={token}"))],
@@ -669,31 +684,29 @@ async fn run_download_pipeline(
             resolve_ddl_hoster(&net.download_client, &req.uri).await?
         };
 
-        eprintln!("[DDL DEBUG] URL résolue: {}", resolved.url);
-        eprintln!("[DDL DEBUG] Headers résolus: {:?}", resolved.headers);
-
-        // Utilise aria2c pour tous les DDL (meilleur support HTTP, User-Agent, redirects)
-        if let Some(aria2_bin) = find_executable_in_path(&[
-            "aria2c-x86_64-pc-windows-msvc.exe",
-            "aria2c.exe",
-        ]) {
-            return run_aria2_ddl(
-                app,
-                tasks_arc,
-                task_id,
-                &aria2_bin,
-                &req,
-                &dest_folder,
-                &resolved,
-                cancelled,
-            )
-            .await;
-        }
-        return Err("aria2c.exe introuvable — nécessaire pour les téléchargements DDL.".into());
+        log_debug!("downloads", "URL DDL résolue: {}", resolved.url);
+        resolved
     };
 
-    // Note: l'extraction et la finalisation sont gérées dans run_aria2_ddl / run_aria2_cli
-    unreachable!("run_download_pipeline: toutes les branches font return avant ce point");
+    // Utilise aria2c pour tous les téléchargements HTTP directs (Débrideur & DDL)
+    if let Some(aria2_bin) = find_executable_in_path(&[
+        "aria2c-x86_64-pc-windows-msvc.exe",
+        "aria2c.exe",
+    ]) {
+        return run_aria2_ddl(
+            app,
+            tasks_arc,
+            task_id,
+            &aria2_bin,
+            &req,
+            &dest_folder,
+            &resolved,
+            cancelled,
+        )
+        .await;
+    }
+
+    Err("aria2c.exe introuvable — nécessaire pour les téléchargements DDL et Débrideur.".into())
 }
 
 async fn extract_archive_with_7z(
@@ -778,29 +791,59 @@ async fn run_aria2_ddl(
         cmd.arg(format!("--header={k}: {v}"));
     }
 
-    // Ajoute un Referer par défaut si aucun n'est présent
-    if !resolved.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Referer")) {
+    // Ajoute un Referer par défaut pour les DDL classiques si aucun n'est présent
+    if req.protocol != "debrid"
+        && (req.uri.starts_with("http://") || req.uri.starts_with("https://"))
+        && !resolved.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("Referer"))
+    {
         cmd.arg(format!("--header=Referer: {}", req.uri));
     }
 
     cmd.arg(&resolved.url);
 
-    eprintln!("[DDL DEBUG] aria2c DDL: {:?}", cmd);
+    log_info!("downloads", "Lancement aria2c DDL id={task_id} url={}", resolved.url);
 
     cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Impossible de lancer aria2c: {e}"))?;
 
-    // Lit la sortie d'aria2c pour suivre la progression en temps réel
+    // Lit la sortie d'aria2c pour suivre la progression et diagnostiquer les erreurs
     let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(64);
+    let recent_output = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     if let Some(stdout) = child.stdout.take() {
         let tx2 = tx.clone();
+        let rec = recent_output.clone();
         tokio::spawn(async move {
             let mut reader = BufReader::new(stdout).lines();
             while let Ok(Some(line)) = reader.next_line().await {
+                if !line.trim().is_empty() && !line.trim_start().starts_with("[#") {
+                    if let Ok(mut buf) = rec.lock() {
+                        if buf.len() >= 15 {
+                            buf.remove(0);
+                        }
+                        buf.push(line.clone());
+                    }
+                }
                 if tx2.send(line).await.is_err() {
                     break;
+                }
+            }
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        let rec = recent_output.clone();
+        tokio::spawn(async move {
+            let mut reader = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                if !line.trim().is_empty() {
+                    if let Ok(mut buf) = rec.lock() {
+                        if buf.len() >= 15 {
+                            buf.remove(0);
+                        }
+                        buf.push(format!("[stderr] {line}"));
+                    }
                 }
             }
         });
@@ -831,8 +874,18 @@ async fn run_aria2_ddl(
             status = child.wait() => {
                 let status = status.map_err(|e| e.to_string())?;
                 if !status.success() {
+                    let tail = recent_output
+                        .lock()
+                        .map(|b| b.join(" | "))
+                        .unwrap_or_default();
+                    log_error!(
+                        "downloads",
+                        "aria2c DDL terminé avec erreur id={task_id} code={:?} sortie={tail}",
+                        status.code()
+                    );
                     return Err(format!("aria2c terminé avec erreur ({:?})", status.code()));
                 }
+                log_info!("downloads", "aria2c DDL terminé avec succès id={task_id}");
                 break;
             }
         }
@@ -865,7 +918,17 @@ async fn run_aria2_ddl(
                 )
                 .await
                 {
-                    eprintln!("[DDL DEBUG] Extraction échouée: {e}");
+                    log_error!(
+                        "downloads",
+                        "Extraction 7z échouée id={task_id} archive=\"{}\": {e}",
+                        archive.display()
+                    );
+                } else {
+                    log_info!(
+                        "downloads",
+                        "Extraction 7z réussie id={task_id} archive=\"{}\"",
+                        archive.display()
+                    );
                 }
 
                 if req.delete_archive_after_extract {

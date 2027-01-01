@@ -3,7 +3,7 @@ import { Chip, Tooltip } from "@heroui/react";
 import type { BadgeStyleMode } from "@/types/gmcl";
 import { useUiStore } from "@/stores/useUiStore";
 
-export type BadgeTone = "default" | "primary" | "success" | "warning" | "danger";
+export type BadgeTone = "default" | "primary" | "tertiary" | "success" | "warning" | "danger";
 
 export interface StatusBadgeProps {
   children: ReactNode;
@@ -22,6 +22,7 @@ export interface StatusBadgeProps {
 const DOT_BG: Record<BadgeTone, string> = {
   default: "bg-default-400",
   primary: "bg-primary",
+  tertiary: "bg-[var(--gmcl-tertiary)]",
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-danger",
@@ -30,6 +31,7 @@ const DOT_BG: Record<BadgeTone, string> = {
 const HAIRLINE_INLINE: Record<BadgeTone, string> = {
   default: "bg-content2/80 text-default-600 border-divider",
   primary: "bg-primary/15 text-primary border-primary/30",
+  tertiary: "bg-[color-mix(in_srgb,var(--gmcl-tertiary)_14%,transparent)] text-[var(--gmcl-tertiary)] border-[color-mix(in_srgb,var(--gmcl-tertiary)_35%,transparent)]",
   success: "bg-success/15 text-success border-success/30",
   warning: "bg-warning/15 text-warning border-warning/30",
   danger: "bg-danger/15 text-danger border-danger/30",
@@ -38,6 +40,7 @@ const HAIRLINE_INLINE: Record<BadgeTone, string> = {
 const HAIRLINE_COVER: Record<BadgeTone, string> = {
   default: "bg-background/80 text-default-700 border-white/15 backdrop-blur-md",
   primary: "bg-background/80 text-primary border-primary/45 backdrop-blur-md",
+  tertiary: "bg-background/80 text-[var(--gmcl-tertiary)] border-[color-mix(in_srgb,var(--gmcl-tertiary)_45%,transparent)] backdrop-blur-md",
   success: "bg-background/80 text-success border-success/45 backdrop-blur-md",
   warning: "bg-background/80 text-warning border-warning/45 backdrop-blur-md",
   danger: "bg-background/80 text-danger border-danger/45 backdrop-blur-md",
@@ -46,6 +49,7 @@ const HAIRLINE_COVER: Record<BadgeTone, string> = {
 const SQUIRCLE_TONE: Record<BadgeTone, string> = {
   default: "text-default-600 border-divider",
   primary: "text-primary border-primary/35",
+  tertiary: "text-[var(--gmcl-tertiary)] border-[color-mix(in_srgb,var(--gmcl-tertiary)_38%,transparent)]",
   success: "text-success border-success/35",
   warning: "text-warning border-warning/35",
   danger: "text-danger border-danger/35",
@@ -54,6 +58,7 @@ const SQUIRCLE_TONE: Record<BadgeTone, string> = {
 const GLASS_TEXT: Record<BadgeTone, string> = {
   default: "text-foreground/90",
   primary: "text-primary",
+  tertiary: "text-[var(--gmcl-tertiary)]",
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",
@@ -260,16 +265,21 @@ export function StatusBadge({
 
   // 5. SOFT PILL MINIMAL (HeroUI Flat / Apple Tonal)
   const useSolid = pulse && tone === "primary";
+  const isTertiary = tone === "tertiary";
   return (
     <Chip
       size="md"
       radius="full"
       variant={useSolid ? "solid" : "flat"}
-      color={tone}
+      color={isTertiary ? "default" : tone}
       onClick={onClick}
       startContent={icon}
       classNames={{
         base: `${heightCls} px-3 gap-1.5 border-0 ${
+          isTertiary
+            ? "bg-[color-mix(in_srgb,var(--gmcl-tertiary)_15%,transparent)] text-[var(--gmcl-tertiary)]"
+            : ""
+        } ${
           isCover && !useSolid ? "backdrop-blur-md bg-background/80" : ""
         } ${interactiveCls} ${className}`,
         content: `${textSizeCls} font-medium px-0.5 leading-none ${monoCls}`,

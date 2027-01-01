@@ -32,8 +32,13 @@ pub async fn resolve_release_url(
         return Err("Clé API débrideur manquante".into());
     }
     let is_magnet = uri.trim().to_ascii_lowercase().starts_with("magnet:");
+    log_info!(
+        "debrid",
+        "Résolution release via {provider_id} (type={})",
+        if is_magnet { "magnet" } else { "ddl" }
+    );
 
-    match provider_id {
+    let res = match provider_id {
         "realdebrid" => {
             if is_magnet {
                 rd_resolve_magnet(client, key, uri).await
@@ -56,7 +61,16 @@ pub async fn resolve_release_url(
             }
         }
         _ => Err(format!("Débrideur non supporté: {provider_id}")),
+    };
+    match &res {
+        Ok(links) => log_info!(
+            "debrid",
+            "Résolution {provider_id} OK ({} lien(s))",
+            links.len()
+        ),
+        Err(e) => log_error!("debrid", "Échec résolution {provider_id}: {e}"),
     }
+    res
 }
 
 #[tauri::command]
@@ -81,12 +95,19 @@ pub async fn debrid_test_account(
         });
     }
 
-    match provider_id.as_str() {
+    log_info!("debrid", "Test de connexion compte {provider_id}");
+    let res = match provider_id.as_str() {
         "realdebrid" => test_realdebrid(&net.client, &effective_key).await,
         "torbox" => test_torbox(&net.client, &effective_key).await,
         "alldebrid" => test_alldebrid(&net.client, &effective_key).await,
         _ => Err(format!("Débrideur inconnu: {provider_id}")),
+    };
+    match &res {
+        Ok(r) if r.connected => log_info!("debrid", "Compte {provider_id} connecté ({})", r.plan_label),
+        Ok(r) => log_warn!("debrid", "Compte {provider_id} non connecté: {:?}", r.error),
+        Err(e) => log_error!("debrid", "Erreur test compte {provider_id}: {e}"),
     }
+    res
 }
 
 #[tauri::command]

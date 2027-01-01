@@ -146,15 +146,15 @@
 }
 
 /* ============================================================================
-   THÈMES SPLIT NOIR & BLANC (Contraste inversé intelligent)
+   THÈMES ARCHITECTURAUX (Studio Split & Swiss Noir) + RÔLE TERTIAIRE (Tricolores)
    ============================================================================ */
 
-/* 1. Chrome (Titlebar + Sidebar) noir mat sur espace principal blanc (Studio Split) */
+/* 1a. Studio Split Light : Chrome (Titlebar + Sidebar) noir carbone mat sur workspace clair */
 [data-split-chrome="dark-chrome"] .gmcl-chrome {
-  background-color: #09090b !important;
+  background-color: #111113 !important;
   color: #f4f4f5 !important;
   border-color: rgba(255, 255, 255, 0.1) !important;
-  --heroui-background: 240 10% 4%;
+  --heroui-background: 240 6% 7%;
   --heroui-foreground: 240 5% 96%;
   --heroui-content1: 240 6% 11%;
   --heroui-content2: 240 5% 16%;
@@ -163,78 +163,63 @@
   --heroui-default-100: 240 5% 15%;
   --heroui-default-200: 240 5% 20%;
   --heroui-default-300: 240 5% 28%;
-  --heroui-default-400: 240 5% 56%;
-  --heroui-default-500: 240 5% 70%;
-  --heroui-default-600: 240 5% 84%;
+  --heroui-default-400: 240 5% 58%;
+  --heroui-default-500: 240 5% 72%;
+  --heroui-default-600: 240 5% 86%;
   --heroui-default: 240 5% 20%;
   --heroui-primary: 0 0% 98%;
   --heroui-primary-500: 0 0% 98%;
   --heroui-primary-600: 0 0% 85%;
-  --heroui-primary-foreground: 0 0% 5%;
-  --gmcl-accent: #f4f4f5;
-  --gmcl-card-top: #141417;
-  --gmcl-card-bottom: #111114;
-  --gmcl-card-bezel-bg: #141417;
-  --gmcl-card-bezel-border: #050506;
-  --gmcl-card-spec: rgba(255, 255, 255, 0.14);
+  --heroui-primary-foreground: 240 10% 6%;
+  --gmcl-accent: #e4e4e7;
+  --gmcl-card-top: #18181b;
+  --gmcl-card-bottom: #18181b;
+  --gmcl-card-bezel-bg: #18181b;
+  --gmcl-card-bezel-border: #09090b;
+  --gmcl-card-spec: rgba(255, 255, 255, 0.12);
   --gmcl-card-ring: rgba(255, 255, 255, 0.1);
   --gmcl-subcard-bg: rgba(255, 255, 255, 0.06);
 }
 
-/* 2. Cartes blanches sur fond noir (Swiss Noir Dark) */
-[data-card-invert="light-cards"] .surface-card {
-  color: #09090b;
-  --heroui-foreground: 240 10% 4%;
-  --heroui-default-400: 240 5% 44%;
-  --heroui-default-500: 240 5% 34%;
-  --heroui-default-600: 240 6% 20%;
-  --heroui-default-50: 240 5% 96%;
-  --heroui-default-100: 240 5% 92%;
-  --heroui-default-200: 240 5% 86%;
-  --heroui-default-300: 240 5% 78%;
-  --heroui-default: 240 5% 88%;
-  --heroui-content1: 0 0% 100%;
-  --heroui-content2: 240 5% 92%;
-  --heroui-content3: 240 5% 86%;
-  --heroui-primary: 240 10% 6%;
-  --heroui-primary-500: 240 10% 6%;
-  --heroui-primary-600: 240 6% 18%;
-  --heroui-primary-foreground: 0 0% 100%;
-  --gmcl-accent: #18181b;
-  --gmcl-bg-rgb: 248, 248, 249;
+/* 1b. Studio Split Dark : Chrome obsidienne pur (#070709) sur workspace graphite (#141418) */
+[data-split-chrome="obsidian-chrome"] .gmcl-chrome {
+  background-color: #070709 !important;
+  color: #f4f4f5 !important;
+  border-color: rgba(255, 255, 255, 0.09) !important;
+  --heroui-background: 240 12% 3%;
+  --heroui-content1: 240 8% 8%;
+  --heroui-content2: 240 7% 13%;
+  --heroui-content3: 240 6% 18%;
+  --gmcl-card-top: #101014;
+  --gmcl-card-bottom: #101014;
+  --gmcl-subcard-bg: rgba(255, 255, 255, 0.05);
 }
 
-/* 3. Cartes noires sur fond blanc (Swiss Noir Light & Studio Split Light) */
-[data-card-invert="dark-cards"] .surface-card {
-  color: #f4f4f5;
-  --heroui-foreground: 240 5% 96%;
-  --heroui-default-400: 240 5% 58%;
-  --heroui-default-500: 240 5% 68%;
-  --heroui-default-600: 240 5% 82%;
-  --heroui-default-50: 240 6% 10%;
-  --heroui-default-100: 240 6% 15%;
-  --heroui-default-200: 240 5% 21%;
-  --heroui-default-300: 240 5% 28%;
-  --heroui-default: 240 5% 21%;
-  --heroui-content1: 240 6% 9%;
-  --heroui-content2: 240 6% 15%;
-  --heroui-content3: 240 5% 21%;
-  --heroui-primary: 0 0% 98%;
-  --heroui-primary-500: 0 0% 98%;
-  --heroui-primary-600: 0 0% 86%;
-  --heroui-primary-foreground: 0 0% 5%;
-  --gmcl-accent: #f4f4f5;
-  --gmcl-bg-rgb: 17, 17, 19;
+/* 2. Swiss Noir (Style International Suisse) : surfaces plates, filets 1px nets, zéro ombre molle */
+[data-surface-style="swiss"] .surface-card {
+  border-radius: 10px !important;
+  box-shadow: 0 0 0 1px var(--gmcl-card-ring) !important;
 }
 
-[data-card-invert="light-cards"] .surface-card .surface-subcard {
-  background-color: #ececef !important;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.85) !important;
+[data-surface-style="swiss"][data-card-style="bezel"] .surface-card {
+  border-radius: 10px !important;
+  border-width: 1px !important;
+  border-color: var(--gmcl-card-ring) !important;
+  box-shadow: none !important;
 }
 
-[data-card-invert="dark-cards"] .surface-card .surface-subcard {
-  background-color: rgba(255, 255, 255, 0.065) !important;
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08) !important;
+[data-surface-style="swiss"] .surface-subcard {
+  border-radius: 8px !important;
+  box-shadow: 0 0 0 1px var(--gmcl-card-ring) !important;
+}
+
+/* 3. Utilitaires Rôle 3 (Accent tertiaire sur thèmes tricolores) */
+.gmcl-tertiary-text {
+  color: var(--gmcl-tertiary, var(--gmcl-accent, #7d9ec0));
+}
+
+.gmcl-tertiary-dot {
+  background-color: var(--gmcl-tertiary, var(--gmcl-accent, #7d9ec0));
 }
 
 /* Fondu immersif maîtrisé pour bannières de jeu */
@@ -279,11 +264,18 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--gmcl-accent, #6c8db0) 35%, transparent);
+  background: color-mix(in srgb, var(--gmcl-tertiary, var(--gmcl-accent, #6c8db0)) 38%, transparent);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--gmcl-accent, #6c8db0) 60%, transparent);
+  background: color-mix(in srgb, var(--gmcl-tertiary, var(--gmcl-accent, #6c8db0)) 68%, transparent);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes play-triangle-blink {
@@ -349,10 +341,21 @@
   );
 }
 
-/* Respect du thème Studio Split (chrome noir mat sur canvas blanc) */
+/* Respect du thème Studio Split (chrome sombre sur canvas distinct) */
 [data-split-chrome="dark-chrome"][data-divider-style="canvas"] .gmcl-shell {
-  background-color: #09090b !important;
+  background-color: #111113 !important;
   background-image: none;
+}
+
+[data-split-chrome="obsidian-chrome"][data-divider-style="canvas"] .gmcl-shell {
+  background-color: #070709 !important;
+  background-image: none;
+}
+
+[data-surface-style="swiss"][data-divider-style="canvas"] .gmcl-canvas {
+  border-radius: 10px !important;
+  background-image: none !important;
+  box-shadow: 0 0 0 1px var(--gmcl-card-ring) !important;
 }
 
 [data-divider-style="canvas"] .gmcl-titlebar,

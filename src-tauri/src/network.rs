@@ -108,6 +108,68 @@ pub async fn net_fetch_steam_store(
 }
 
 #[tauri::command]
+pub async fn net_fetch_steam_web_api(
+    path_and_query: String,
+    net: State<'_, NetworkState>,
+) -> Result<String, String> {
+    let clean = path_and_query.trim_start_matches('/');
+    if clean.contains("://") || clean.starts_with('.') {
+        return Err("Chemin Steam Web API invalide".into());
+    }
+    let url = format!("https://api.steampowered.com/{clean}");
+    let res = net
+        .client
+        .get(&url)
+        .header(ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|e| {
+            log_error!("network", "Erreur réseau Steam Web API ({clean}): {e}");
+            format!("Erreur réseau Steam Web API: {e}")
+        })?;
+
+    let status = res.status();
+    if !status.is_success() {
+        log_warn!("network", "Steam Web API HTTP {} pour {clean}", status.as_u16());
+        return Err(format!("Steam Web API HTTP {}", status.as_u16()));
+    }
+    res.text()
+        .await
+        .map_err(|e| format!("Lecture réponse Steam Web API échouée: {e}"))
+}
+
+#[tauri::command]
+pub async fn net_fetch_steam_search(
+    query: String,
+    net: State<'_, NetworkState>,
+) -> Result<String, String> {
+    let clean = query.trim_start_matches('?');
+    if clean.contains("://") || clean.starts_with('.') {
+        return Err("Requête Steam Search invalide".into());
+    }
+    let url = format!("https://store.steampowered.com/search/results/?{clean}");
+    let res = net
+        .client
+        .get(&url)
+        .header(ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|e| {
+            log_error!("network", "Erreur réseau Steam Search ({clean}): {e}");
+            format!("Erreur réseau Steam Search: {e}")
+        })?;
+
+    let status = res.status();
+    if !status.is_success() {
+        log_warn!("network", "Steam Search HTTP {} pour {clean}", status.as_u16());
+        return Err(format!("Steam Search HTTP {}", status.as_u16()));
+    }
+    res.text()
+        .await
+        .map_err(|e| format!("Lecture réponse Steam Search échouée: {e}"))
+}
+
+#[tauri::command]
 pub async fn net_fetch_steamspy(
     query: String,
     net: State<'_, NetworkState>,

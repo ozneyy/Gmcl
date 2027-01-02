@@ -139,6 +139,16 @@ export default defineConfig({
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/api\/steam-store/, ""),
       },
+      "/api/steam-web": {
+        target: "https://api.steampowered.com",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/steam-web/, ""),
+      },
+      "/api/steam-search": {
+        target: "https://store.steampowered.com/search/results",
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/api\/steam-search/, ""),
+      },
       "/api/steamspy": {
         target: "https://steamspy.com",
         changeOrigin: true,

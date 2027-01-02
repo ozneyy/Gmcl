@@ -114,6 +114,14 @@ export async function netFetchSteamStore(pathAndQuery: string): Promise<string> 
   return invoke<string>("net_fetch_steam_store", { pathAndQuery });
 }
 
+export async function netFetchSteamWebApi(pathAndQuery: string): Promise<string> {
+  return invoke<string>("net_fetch_steam_web_api", { pathAndQuery });
+}
+
+export async function netFetchSteamSearch(query: string): Promise<string> {
+  return invoke<string>("net_fetch_steam_search", { query });
+}
+
 export async function netFetchSteamSpy(query: string): Promise<string> {
   return invoke<string>("net_fetch_steamspy", { query });
 }

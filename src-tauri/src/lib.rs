@@ -33,7 +33,10 @@ use fps_monitor::{
 };
 use launcher::{launch_game, stop_game, uninstall_game, LauncherState};
 use logger::{log_clear, log_get_info, log_open_folder, log_read_recent, log_write};
-use network::{net_fetch_source_json, net_fetch_steam_store, net_fetch_steamspy, NetworkState};
+use network::{
+    net_fetch_source_json, net_fetch_steam_search, net_fetch_steam_store, net_fetch_steam_web_api,
+    net_fetch_steamspy, NetworkState,
+};
 use saves::{
     saves_backup_zip, saves_detect_for_game, saves_open_folder, saves_refresh_manifest,
     saves_restore_zip,
@@ -343,6 +346,8 @@ pub fn run() {
             app_quit,
             prepare_for_update,
             net_fetch_steam_store,
+            net_fetch_steam_web_api,
+            net_fetch_steam_search,
             net_fetch_steamspy,
             net_fetch_source_json,
             db_load_bootstrap,

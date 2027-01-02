@@ -6,6 +6,7 @@ import type {
   FontFamilyMode,
   Locale,
   NavRoute,
+  SettingsSectionId,
   ThemeMode,
 } from "@/types/gmcl";
 import { COLOR_THEMES, type ColorThemeId } from "@/lib/themes";
@@ -168,6 +169,8 @@ interface UiState {
   cardStyle: CardStyleMode;
   badgeStyle: BadgeStyleMode;
   dividerStyle: DividerStyleMode;
+  activeSettingsSection: SettingsSectionId;
+  highlightedSettingId: string | null;
   dimFreeToPlay: boolean;
   dimUnavailable: boolean;
   deprioritizeFreeToPlay: boolean;
@@ -201,6 +204,9 @@ interface UiState {
   cycleBadgeStyle: () => void;
   setDividerStyle: (style: DividerStyleMode) => void;
   cycleDividerStyle: () => void;
+  setActiveSettingsSection: (section: SettingsSectionId) => void;
+  openSettingsSection: (section: SettingsSectionId, settingId?: string) => void;
+  clearHighlightedSetting: () => void;
   setDimFreeToPlay: (enabled: boolean) => void;
   setDimUnavailable: (enabled: boolean) => void;
   setDeprioritizeFreeToPlay: (enabled: boolean) => void;
@@ -284,6 +290,26 @@ const getInitialDividerStyle = (): DividerStyleMode => {
     : "canvas";
 };
 
+const SETTINGS_SECTION_IDS: SettingsSectionId[] = [
+  "appearance",
+  "catalog",
+  "overlay",
+  "engine",
+  "debrid",
+  "cloud",
+  "artworks",
+  "updates",
+  "logs",
+];
+
+const getInitialSettingsSection = (): SettingsSectionId => {
+  if (typeof window === "undefined") return "appearance";
+  const saved = sessionStorage.getItem("gmcl_settings_section");
+  return SETTINGS_SECTION_IDS.includes(saved as SettingsSectionId)
+    ? (saved as SettingsSectionId)
+    : "appearance";
+};
+
 const getInitialBooleanPref = (key: string, fallback = true): boolean => {
   if (typeof window === "undefined") return fallback;
   const saved = localStorage.getItem(key);
@@ -301,6 +327,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   cardStyle: getInitialCardStyle(),
   badgeStyle: getInitialBadgeStyle(),
   dividerStyle: getInitialDividerStyle(),
+  activeSettingsSection: getInitialSettingsSection(),
+  highlightedSettingId: null,
   dimFreeToPlay: getInitialBooleanPref("gmcl_dim_free_to_play", true),
   dimUnavailable: getInitialBooleanPref("gmcl_dim_unavailable", true),
   deprioritizeFreeToPlay: getInitialBooleanPref("gmcl_deprioritize_f2p", false),
@@ -421,6 +449,24 @@ export const useUiStore = create<UiState>((set, get) => ({
     localStorage.setItem("gmcl_divider_style", next);
     set({ dividerStyle: next });
   },
+
+  setActiveSettingsSection: (activeSettingsSection) => {
+    sessionStorage.setItem("gmcl_settings_section", activeSettingsSection);
+    set({ activeSettingsSection });
+  },
+
+  openSettingsSection: (section, settingId) => {
+    sessionStorage.setItem("gmcl_settings_section", section);
+    set({
+      activeSettingsSection: section,
+      highlightedSettingId: settingId ?? null,
+    });
+    if (get().route !== "settings") {
+      get().navigate("settings");
+    }
+  },
+
+  clearHighlightedSetting: () => set({ highlightedSettingId: null }),
 
   setDimFreeToPlay: (dimFreeToPlay) => {
     localStorage.setItem("gmcl_dim_free_to_play", String(dimFreeToPlay));

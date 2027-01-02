@@ -19,6 +19,11 @@ import {
 } from "@phosphor-icons/react";
 import { useUiStore } from "@/stores/useUiStore";
 import { useAppStore } from "@/stores/useAppStore";
+import { useTranslation } from "@/lib/i18n";
+import {
+  SETTINGS_SEARCH_INDEX,
+  getSectionDef,
+} from "@/components/settings/settingsRegistry";
 import { searchAnyGames } from "@/services/catalogApi";
 import { isTauri } from "@/services/tauriBridge";
 import type { Game } from "@/types/gmcl";
@@ -35,8 +40,10 @@ export function CommandPalette() {
     navigate,
     openGame,
     openReleasesModal,
+    openSettingsSection,
   } = useUiStore();
   const { games, launchGame, upsertCatalogGames } = useAppStore();
+  const { t } = useTranslation();
 
   const [search, setSearch] = useState("");
   const [remoteGames, setRemoteGames] = useState<Game[]>([]);
@@ -251,6 +258,36 @@ export function CommandPalette() {
                   >
                     <Icon weight="fill" size="1.15em" className={accentIconClass} />
                     <span>{nav.label}</span>
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+
+            <Command.Group
+              heading={t("settings.title")}
+              className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-default-400"
+            >
+              {SETTINGS_SEARCH_INDEX.map((entry) => {
+                const sec = getSectionDef(entry.section);
+                const Icon = sec.icon;
+                const title = t(entry.titleKey);
+                const secLabel = t(sec.labelKey);
+                return (
+                  <Command.Item
+                    key={entry.id}
+                    value={`settings parametres ${title} ${secLabel} ${entry.keywords.join(" ")}`}
+                    onSelect={() =>
+                      runAndClose(() => openSettingsSection(entry.section, entry.id))
+                    }
+                    className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-sm cursor-pointer aria-selected:bg-content2 transition-colors"
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon weight="fill" size="1.15em" className={`${accentIconClass} shrink-0`} />
+                      <span className="truncate">{title}</span>
+                    </span>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-md bg-content2 text-default-500 shrink-0">
+                      {secLabel}
+                    </span>
                   </Command.Item>
                 );
               })}

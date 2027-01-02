@@ -234,6 +234,7 @@ export function CatalogPage() {
 
       if (append) {
         setLoadingMore(true);
+        setError(null);
       } else {
         setLoading(true);
         setError(null);
@@ -251,8 +252,10 @@ export function CatalogPage() {
           signal: controller.signal,
         });
 
+        if (controller.signal.aborted || abortRef.current !== controller) return;
+
         const merged = upsertCatalogGames(result.games);
-        setHasMore(result.hasMore);
+        setHasMore(append && result.games.length === 0 ? false : result.hasMore);
         setTotalCount(result.total);
         setOffset(nextOffset + result.games.length);
         setRemoteGames((prev) => {
@@ -261,11 +264,19 @@ export function CatalogPage() {
           return [...prev, ...merged.filter((g) => !seen.has(g.id))];
         });
       } catch (err) {
-        if ((err as Error).name === "AbortError") return;
+        if (
+          (err as Error).name === "AbortError" ||
+          controller.signal.aborted ||
+          abortRef.current !== controller
+        ) {
+          return;
+        }
         setError((err as Error).message || t("catalog.loadError"));
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
+        if (abortRef.current === controller) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       }
     },
     [
@@ -678,8 +689,11 @@ export function CatalogPage() {
                 variant="flat"
                 color="primary"
                 isLoading={loadingMore}
+                isDisabled={loadingMore}
                 spinner={<Spinner size="sm" color="current" />}
-                onPress={() => void loadPage(offset, true)}
+                onPress={() => {
+                  if (!loadingMore) void loadPage(offset, true);
+                }}
                 className="px-6 font-medium"
               >
                 {t("catalog.loadMore")}

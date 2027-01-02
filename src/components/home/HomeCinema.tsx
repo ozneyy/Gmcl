@@ -11,11 +11,13 @@ import {
   Stop,
 } from "@phosphor-icons/react";
 import { useHomeData, type HomeCatalogTab } from "@/hooks/useHomeData";
+import { useAppStore } from "@/stores/useAppStore";
 import { useUiStore } from "@/stores/useUiStore";
 import { SourceBadge } from "@/components/ui/SourceBadge";
 import {
   getSteamCoverFallbacks,
   getSteamHeroFallbacks,
+  resolveHashedSteamCover,
   steamLogoUrl,
 } from "@/services/catalogApi";
 import {
@@ -72,18 +74,46 @@ function CinemaPosterImage({
   game: Game;
   className?: string;
 }) {
+  const patchCatalogGame = useAppStore((s) => s.patchCatalogGame);
   const fallbacks = useMemo(
     () => getSteamCoverFallbacks(game.steamAppId, game.coverUrl),
     [game.steamAppId, game.coverUrl]
   );
   const [idx, setIdx] = useState(0);
+  const [hashedCover, setHashedCover] = useState<string | null>(null);
+  const [resolvedTried, setResolvedTried] = useState(false);
+  const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     setIdx(0);
+    setHashedCover(null);
+    setResolvedTried(false);
+    setImgError(false);
   }, [game.id, game.coverUrl]);
 
-  const src = fallbacks[idx];
-  if (!src) {
+  const src = hashedCover ?? fallbacks[idx] ?? "";
+
+  const handleError = () => {
+    if (!hashedCover && idx + 1 < fallbacks.length) {
+      setIdx((prev) => prev + 1);
+      return;
+    }
+    if (!resolvedTried && game.steamAppId > 0) {
+      setResolvedTried(true);
+      void resolveHashedSteamCover(game.steamAppId).then((url) => {
+        if (url && url !== src) {
+          setHashedCover(url);
+          patchCatalogGame(game.id, { coverUrl: url });
+        } else {
+          setImgError(true);
+        }
+      });
+      return;
+    }
+    setImgError(true);
+  };
+
+  if (!src || imgError) {
     return (
       <div className="w-full h-full flex items-center justify-center bg-content2 p-3 text-center text-xs text-default-500">
         {game.title}
@@ -96,9 +126,8 @@ function CinemaPosterImage({
       src={src}
       alt={game.title}
       loading="lazy"
-      onError={() => {
-        if (idx + 1 < fallbacks.length) setIdx((prev) => prev + 1);
-      }}
+      decoding="async"
+      onError={handleError}
       className={className}
     />
   );
@@ -109,14 +138,15 @@ function HeroTitleOrLogo({ game }: { game: Game }) {
 
   useEffect(() => {
     setLogoFailed(false);
-  }, [game.id, game.steamAppId]);
+  }, [game.id, game.steamAppId, game.logoUrl]);
 
-  const canTryLogo = game.steamAppId > 0 && !logoFailed;
+  const logoSrc = game.logoUrl || (game.steamAppId > 0 ? steamLogoUrl(game.steamAppId) : "");
+  const canTryLogo = Boolean(logoSrc) && !logoFailed;
 
   if (canTryLogo) {
     return (
       <img
-        src={steamLogoUrl(game.steamAppId)}
+        src={logoSrc}
         alt={game.title}
         onError={() => setLogoFailed(true)}
         className="max-h-20 sm:max-h-24 max-w-[300px] sm:max-w-[360px] w-auto object-contain object-left drop-shadow-[0_4px_20px_rgba(0,0,0,0.65)]"

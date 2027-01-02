@@ -107,15 +107,18 @@ export function TitlebarSearch() {
     const timer = setTimeout(async () => {
       try {
         const results = await searchAnyGames(trimmed, 8, controller.signal);
+        if (controller.signal.aborted) return;
         const merged = upsertCatalogGames(results);
         const localIds = new Set(games.map((g) => g.id));
         setRemoteGames(merged.filter((g) => !localIds.has(g.id)));
       } catch (err) {
-        if ((err as Error).name !== "AbortError") {
+        if ((err as Error).name !== "AbortError" && !controller.signal.aborted) {
           setRemoteGames([]);
         }
       } finally {
-        setRemoteLoading(false);
+        if (!controller.signal.aborted) {
+          setRemoteLoading(false);
+        }
       }
     }, 280);
 

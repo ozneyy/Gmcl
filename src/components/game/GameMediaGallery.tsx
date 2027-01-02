@@ -329,6 +329,58 @@ function SteamVideoPlayer({ movie }: { movie: GameMovie }) {
   );
 }
 
+function YouTubeVideoPlayer({ movie }: { movie: GameMovie }) {
+  const { t } = useTranslation();
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    setPlaying(false);
+  }, [movie.id, movie.youtubeId]);
+
+  if (playing && movie.youtubeId) {
+    return (
+      <iframe
+        key={movie.id}
+        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(
+          movie.youtubeId
+        )}?autoplay=1&rel=0`}
+        title={movie.name}
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+        allowFullScreen
+        className="w-full h-full border-0 bg-black"
+      />
+    );
+  }
+
+  return (
+    <div
+      className="relative w-full h-full bg-black select-none cursor-pointer"
+      onClick={() => setPlaying(true)}
+    >
+      {movie.thumbnailUrl && (
+        <img
+          src={movie.thumbnailUrl}
+          alt={movie.name}
+          className="w-full h-full object-cover"
+          loading="lazy"
+        />
+      )}
+      <div className="absolute inset-0 bg-black/25 group-hover:bg-black/15 transition-colors" />
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setPlaying(true);
+        }}
+        aria-label={t("media.playVideo")}
+        className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-black/70 hover:bg-black/85 border border-white/25 text-white flex items-center justify-center shadow-xl backdrop-blur-md transition-transform hover:scale-105"
+      >
+        <Play size={24} weight="fill" className="translate-x-[1px]" />
+      </button>
+    </div>
+  );
+}
+
 export function GameMediaGallery({
   title,
   screenshots,
@@ -547,7 +599,14 @@ export function GameMediaGallery({
           <div className="group relative w-full aspect-video rounded-xl overflow-hidden bg-black/90 border border-white/10">
             {activeItem.kind === "movie" ? (
               <>
-                <SteamVideoPlayer movie={activeItem.movie} />
+                {activeItem.movie.youtubeId &&
+                !activeItem.movie.hlsUrl &&
+                !activeItem.movie.mp4Url &&
+                !activeItem.movie.webmUrl ? (
+                  <YouTubeVideoPlayer movie={activeItem.movie} />
+                ) : (
+                  <SteamVideoPlayer movie={activeItem.movie} />
+                )}
                 <div className="pointer-events-none absolute top-2.5 left-2.5 max-w-[75%] px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md text-[11px] font-medium text-white truncate">
                   {activeItem.movie.name}
                 </div>

@@ -12,6 +12,17 @@ export type DividerStyleMode =
   | "shadow"
   | "accent";
 
+export type SettingsSectionId =
+  | "appearance"
+  | "catalog"
+  | "overlay"
+  | "engine"
+  | "debrid"
+  | "cloud"
+  | "artworks"
+  | "updates"
+  | "logs";
+
 export type NavRoute =
   | "home"
   | "library"
@@ -30,6 +41,7 @@ export type GameSource =
   | "riot"
   | "ubisoft"
   | "ea"
+  | "rockstar"
   | "source"
   | "local";
 
@@ -74,6 +86,7 @@ export interface GameMovie {
   mp4Url?: string;
   webmUrl?: string;
   hlsUrl?: string;
+  youtubeId?: string;
   highlight?: boolean;
 }
 

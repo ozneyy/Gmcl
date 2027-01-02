@@ -1,34 +1,338 @@
 import type { Game } from "@/types/gmcl";
 import { useUiStore } from "@/stores/useUiStore";
-import { isTauri, netFetchSteamSpy, netFetchSteamStore } from "@/services/tauriBridge";
+import {
+  isTauri,
+  netFetchSteamSearch,
+  netFetchSteamSpy,
+  netFetchSteamStore,
+  netFetchSteamWebApi,
+} from "@/services/tauriBridge";
 import { resolveSgdbArtworkForTitle } from "@/services/sgdbApi";
+
+function makeAbortError(): Error {
+  const err = new Error("Aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+function isRateLimitError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /\b(429|403)\b|too many requests|rate.?limit/i.test(msg);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(makeAbortError());
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(makeAbortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+let steamStoreRateLimitedUntil = 0;
+const inFlightSteamStore = new Map<string, Promise<unknown | null>>();
+const inFlightSteamSearch = new Map<string, Promise<unknown | null>>();
+
+/**
+ * Logiciels / utilitaires / SDKs Steam non-jeux qui reçoivent des tags de jeux
+ * communautaires (ex. Wallpaper Engine, Crosshair X, Soundpad) et polluent SteamSpy.
+ */
+const NON_GAME_STEAM_APP_IDS: ReadonlySet<number> = new Set([
+  1007, // Steamworks Common Redistributables
+  223850, // 3DMark
+  243730, // Source SDK Base 2013 Singleplayer
+  243750, // Source SDK Base 2013 Multiplayer
+  250820, // SteamVR
+  353370, // Steam Controller
+  353380, // Steam Link
+  365670, // Blender
+  388080, // Borderless Gaming
+  404790, // Borderless Gaming (alt)
+  431730, // Aseprite
+  431960, // Wallpaper Engine
+  496100, // Virtual Desktop
+  616720, // Live2DViewerEX
+  629520, // Soundpad
+  993090, // Lossless Scaling
+  1009850, // OVR Toolkit
+  1059530, // Valve Index
+  1059550, // Valve Index Headset
+  1059570, // Valve Index Controllers
+  1059590, // Valve Index Base Station
+  1070560, // Steam Linux Runtime
+  1159420, // FaceRig
+  1178490, // XSOverlay
+  1281930, // tModLoader
+  1326190, // VTube Studio
+  1364390, // Animaze
+  1366800, // Crosshair X
+  1493710, // Proton Experimental
+  1675200, // Steam Deck
+  1844380, // Crosshair V2
+  1905180, // OBS Studio
+  2346660, // DFHack - Dwarf Fortress Modding Engine
+  4165890, // Steam Frame
+  4165910, // Steam Machine
+]);
+
+const NON_GAME_HARDWARE_RE =
+  /^(?:steam\s+(?:deck|machine|frame|controller|link)|valve\s+index|htc\s+vive)\b/i;
+
+const NON_GAME_CONTENT_RE =
+  /\b(?:original\s+soundtrack|soundtrack|ost|art\s*book|artbook|dedicated\s+server|playtest|mod\s+tools?|benchmark|sdk)\b|(?:^|[\s\-–—:(])demo(?:$|[\s\-–—:)])/i;
+
+function isNonGameSteamItem(appId: number, name?: string): boolean {
+  if (NON_GAME_STEAM_APP_IDS.has(appId)) return true;
+  const trimmed = name?.trim() ?? "";
+  if (!trimmed) return true;
+  return NON_GAME_HARDWARE_RE.test(trimmed) || NON_GAME_CONTENT_RE.test(trimmed);
+}
+
+async function fetchSteamStoreSearchJson<T>(
+  queryString: string,
+  signal?: AbortSignal,
+  options?: { retries?: number }
+): Promise<T | null> {
+  if (signal?.aborted) throw makeAbortError();
+
+  const existing = inFlightSteamSearch.get(queryString);
+  if (existing) {
+    const result = (await existing) as T | null;
+    if (signal?.aborted) throw makeAbortError();
+    return result;
+  }
+
+  const maxRetries = options?.retries ?? 1;
+  const run = (async (): Promise<T | null> => {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        if (isTauri()) {
+          const raw = await netFetchSteamSearch(queryString);
+          return JSON.parse(raw) as T;
+        }
+        const res = await fetch(`/api/steam-search?${queryString}`, { signal });
+        if (res.status === 429 || res.status === 403) {
+          steamStoreRateLimitedUntil = Date.now() + 60_000;
+          return null;
+        }
+        if (res.status >= 500 && attempt < maxRetries) {
+          await sleep(600 * (attempt + 1), signal);
+          continue;
+        }
+        if (!res.ok) return null;
+        return (await res.json()) as T;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        if (isRateLimitError(err)) {
+          steamStoreRateLimitedUntil = Date.now() + 60_000;
+          return null;
+        }
+        if (attempt < maxRetries) {
+          await sleep(600 * (attempt + 1), signal);
+          continue;
+        }
+        throw err;
+      }
+    }
+    return null;
+  })();
+
+  inFlightSteamSearch.set(queryString, run);
+  try {
+    const result = await run;
+    if (signal?.aborted) throw makeAbortError();
+    return result;
+  } finally {
+    inFlightSteamSearch.delete(queryString);
+  }
+}
 
 async function fetchSteamStoreJson<T>(
   pathAndQuery: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { allowDuringCooldown?: boolean; retries?: number }
 ): Promise<T | null> {
-  if (isTauri()) {
-    const raw = await netFetchSteamStore(pathAndQuery);
-    return JSON.parse(raw) as T;
+  if (signal?.aborted) throw makeAbortError();
+  const allowDuringCooldown = options?.allowDuringCooldown ?? true;
+  if (!allowDuringCooldown && Date.now() < steamStoreRateLimitedUntil) {
+    return null;
   }
-  const res = await fetch(`/api/steam-store/${pathAndQuery}`, { signal });
-  if (!res.ok) return null;
-  return (await res.json()) as T;
+
+  const existing = inFlightSteamStore.get(pathAndQuery);
+  if (existing) {
+    const result = (await existing) as T | null;
+    if (signal?.aborted) throw makeAbortError();
+    return result;
+  }
+
+  const maxRetries = options?.retries ?? 1;
+  const run = (async (): Promise<T | null> => {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        if (isTauri()) {
+          const raw = await netFetchSteamStore(pathAndQuery);
+          return JSON.parse(raw) as T;
+        }
+        const res = await fetch(`/api/steam-store/${pathAndQuery}`, { signal });
+        if (res.status === 429 || res.status === 403) {
+          steamStoreRateLimitedUntil = Date.now() + 60_000;
+          return null;
+        }
+        if (res.status >= 500 && attempt < maxRetries) {
+          await sleep(600 * (attempt + 1), signal);
+          continue;
+        }
+        if (!res.ok) return null;
+        return (await res.json()) as T;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        if (isRateLimitError(err)) {
+          steamStoreRateLimitedUntil = Date.now() + 60_000;
+          return null;
+        }
+        if (attempt < maxRetries) {
+          await sleep(600 * (attempt + 1), signal);
+          continue;
+        }
+        throw err;
+      }
+    }
+    return null;
+  })();
+
+  inFlightSteamStore.set(pathAndQuery, run);
+  try {
+    const result = await run;
+    if (signal?.aborted) throw makeAbortError();
+    return result;
+  } finally {
+    inFlightSteamStore.delete(pathAndQuery);
+  }
+}
+
+let steamWebApiRateLimitedUntil = 0;
+const inFlightSteamWebApi = new Map<string, Promise<unknown | null>>();
+
+async function fetchSteamWebApiJson<T>(
+  pathAndQuery: string,
+  signal?: AbortSignal,
+  options?: { retries?: number }
+): Promise<T | null> {
+  if (signal?.aborted) throw makeAbortError();
+  if (Date.now() < steamWebApiRateLimitedUntil) {
+    return null;
+  }
+
+  const existing = inFlightSteamWebApi.get(pathAndQuery);
+  if (existing) {
+    const result = (await existing) as T | null;
+    if (signal?.aborted) throw makeAbortError();
+    return result;
+  }
+
+  const maxRetries = options?.retries ?? 1;
+  const run = (async (): Promise<T | null> => {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        if (isTauri()) {
+          const raw = await netFetchSteamWebApi(pathAndQuery);
+          return JSON.parse(raw) as T;
+        }
+        const res = await fetch(`/api/steam-web/${pathAndQuery}`, { signal });
+        if (res.status === 429 || res.status === 403) {
+          steamWebApiRateLimitedUntil = Date.now() + 60_000;
+          return null;
+        }
+        if (res.status >= 500 && attempt < maxRetries) {
+          await sleep(600 * (attempt + 1), signal);
+          continue;
+        }
+        if (!res.ok) return null;
+        return (await res.json()) as T;
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        if (isRateLimitError(err)) {
+          steamWebApiRateLimitedUntil = Date.now() + 60_000;
+          return null;
+        }
+        if (attempt < maxRetries) {
+          await sleep(600 * (attempt + 1), signal);
+          continue;
+        }
+        return null;
+      }
+    }
+    return null;
+  })();
+
+  inFlightSteamWebApi.set(pathAndQuery, run);
+  try {
+    const result = await run;
+    if (signal?.aborted) throw makeAbortError();
+    return result;
+  } finally {
+    inFlightSteamWebApi.delete(pathAndQuery);
+  }
+}
+
+let steamSpyQueueTail: Promise<void> = Promise.resolve();
+let lastSteamSpyRequestAt = 0;
+const STEAMSPY_MIN_INTERVAL_MS = 350;
+
+function scheduleSteamSpySlot(signal?: AbortSignal): Promise<void> {
+  const next = steamSpyQueueTail.then(async () => {
+    const wait = lastSteamSpyRequestAt + STEAMSPY_MIN_INTERVAL_MS - Date.now();
+    if (wait > 0) {
+      await sleep(wait, signal).catch(() => {});
+    }
+    lastSteamSpyRequestAt = Date.now();
+  });
+  steamSpyQueueTail = next.catch(() => {});
+  return next;
 }
 
 async function fetchSteamSpyJson<T>(
   queryString: string,
   signal?: AbortSignal
 ): Promise<T> {
-  if (isTauri()) {
-    const raw = await netFetchSteamSpy(queryString);
-    return JSON.parse(raw) as T;
+  if (signal?.aborted) throw makeAbortError();
+
+  const maxRetries = 1;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    await scheduleSteamSpySlot(signal);
+    if (signal?.aborted) throw makeAbortError();
+
+    try {
+      if (isTauri()) {
+        const raw = await netFetchSteamSpy(queryString);
+        if (signal?.aborted) throw makeAbortError();
+        return JSON.parse(raw) as T;
+      }
+      const res = await fetch(`/api/steamspy?${queryString}`, { signal });
+      if ((res.status === 429 || res.status >= 500) && attempt < maxRetries) {
+        await sleep(1100 * (attempt + 1), signal);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`Catalogue SteamSpy indisponible (${res.status})`);
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") throw err;
+      if (attempt < maxRetries) {
+        await sleep(1100 * (attempt + 1), signal);
+        continue;
+      }
+      throw err;
+    }
   }
-  const res = await fetch(`/api/steamspy?${queryString}`, { signal });
-  if (!res.ok) {
-    throw new Error(`Catalogue SteamSpy indisponible (${res.status})`);
-  }
-  return (await res.json()) as T;
+  throw new Error("Catalogue SteamSpy indisponible");
 }
 
 function getSteamLang(): string {
@@ -46,6 +350,7 @@ export interface CatalogCategory {
   label: string;
   kind: "genre" | "tag";
   apiValue: string;
+  steamTagId: number;
 }
 
 export interface CatalogQueryParams {
@@ -66,24 +371,24 @@ export interface CatalogQueryResult {
 }
 
 export const CATALOG_CATEGORIES: CatalogCategory[] = [
-  { id: "action", label: "Action", kind: "genre", apiValue: "Action" },
-  { id: "rpg", label: "RPG", kind: "genre", apiValue: "RPG" },
-  { id: "adventure", label: "Aventure", kind: "genre", apiValue: "Adventure" },
-  { id: "indie", label: "Indie", kind: "genre", apiValue: "Indie" },
-  { id: "strategy", label: "Stratégie", kind: "genre", apiValue: "Strategy" },
-  { id: "simulation", label: "Simulation", kind: "genre", apiValue: "Simulation" },
-  { id: "shooter", label: "Shooter", kind: "tag", apiValue: "Shooter" },
-  { id: "open-world", label: "Monde ouvert", kind: "tag", apiValue: "Open World" },
-  { id: "survival", label: "Survie", kind: "tag", apiValue: "Survival" },
-  { id: "horror", label: "Horreur", kind: "tag", apiValue: "Horror" },
-  { id: "roguelike", label: "Roguelike", kind: "tag", apiValue: "Roguelike" },
-  { id: "souls-like", label: "Souls-like", kind: "tag", apiValue: "Souls-like" },
-  { id: "coop", label: "Co-op", kind: "tag", apiValue: "Co-op" },
-  { id: "platformer", label: "Plateforme", kind: "tag", apiValue: "Platformer" },
-  { id: "fighting", label: "Combat", kind: "tag", apiValue: "Fighting" },
-  { id: "racing", label: "Course", kind: "genre", apiValue: "Racing" },
-  { id: "sports", label: "Sport", kind: "genre", apiValue: "Sports" },
-  { id: "puzzle", label: "Puzzle", kind: "tag", apiValue: "Puzzle" },
+  { id: "action", label: "Action", kind: "genre", apiValue: "Action", steamTagId: 19 },
+  { id: "rpg", label: "RPG", kind: "genre", apiValue: "RPG", steamTagId: 122 },
+  { id: "adventure", label: "Aventure", kind: "genre", apiValue: "Adventure", steamTagId: 21 },
+  { id: "indie", label: "Indie", kind: "genre", apiValue: "Indie", steamTagId: 492 },
+  { id: "strategy", label: "Stratégie", kind: "genre", apiValue: "Strategy", steamTagId: 9 },
+  { id: "simulation", label: "Simulation", kind: "genre", apiValue: "Simulation", steamTagId: 599 },
+  { id: "shooter", label: "Shooter", kind: "tag", apiValue: "Shooter", steamTagId: 1774 },
+  { id: "open-world", label: "Monde ouvert", kind: "tag", apiValue: "Open World", steamTagId: 1695 },
+  { id: "survival", label: "Survie", kind: "tag", apiValue: "Survival", steamTagId: 1662 },
+  { id: "horror", label: "Horreur", kind: "tag", apiValue: "Horror", steamTagId: 1667 },
+  { id: "roguelike", label: "Roguelike", kind: "tag", apiValue: "Roguelike", steamTagId: 1716 },
+  { id: "souls-like", label: "Souls-like", kind: "tag", apiValue: "Souls-like", steamTagId: 29482 },
+  { id: "coop", label: "Co-op", kind: "tag", apiValue: "Co-op", steamTagId: 1685 },
+  { id: "platformer", label: "Plateforme", kind: "tag", apiValue: "Platformer", steamTagId: 1625 },
+  { id: "fighting", label: "Combat", kind: "tag", apiValue: "Fighting", steamTagId: 1743 },
+  { id: "racing", label: "Course", kind: "genre", apiValue: "Racing", steamTagId: 699 },
+  { id: "sports", label: "Sport", kind: "genre", apiValue: "Sports", steamTagId: 701 },
+  { id: "puzzle", label: "Puzzle", kind: "tag", apiValue: "Puzzle", steamTagId: 1664 },
 ];
 
 interface ExternalCatalogEntry {
@@ -96,7 +401,87 @@ interface ExternalCatalogEntry {
   ownersScore: number;
 }
 
+const ROCKSTAR_VI_MEDIA = "https://www.rockstargames.com/VI/_next/static/media";
+
+const gtaViShot = (id: number, file: string) => {
+  const url = `${ROCKSTAR_VI_MEDIA}/${file}`;
+  return {
+    id,
+    thumbnailUrl: url,
+    fullUrl: url,
+  };
+};
+
 const EXTERNAL_FREE_CATALOG_ENTRIES: ExternalCatalogEntry[] = [
+  // Rockstar Games
+  {
+    game: {
+      id: "rockstar-gta-vi",
+      steamAppId: 0,
+      source: "rockstar",
+      title: "Grand Theft Auto VI",
+      developer: "Rockstar Games",
+      releaseYear: 2026,
+      rating: 97,
+      genres: ["Action", "Monde ouvert", "Aventure"],
+      description:
+        "Grand Theft Auto VI vous plonge dans l'État de Leonida, berceau des rues baignées de néons de Vice City et au-delà, dans l'évolution la plus vaste et la plus immersive de la saga Grand Theft Auto. Jason et Lucia ont toujours su que la chance n'était pas de leur côté, mais lorsqu'un coup facile tourne mal, ils se retrouvent au cœur d'une conspiration criminelle à travers tout l'État et doivent plus que jamais compter l'un sur l'autre pour survivre.",
+      coverUrl: `${ROCKSTAR_VI_MEDIA}/trailer-1.06b6paykx247w.jpg`,
+      heroUrl: `${ROCKSTAR_VI_MEDIA}/poster_full.0az_iud2g3y4j.jpg`,
+      logoUrl: `${ROCKSTAR_VI_MEDIA}/vi.0hxa9~pf214xe.png`,
+      iconUrl: `${ROCKSTAR_VI_MEDIA}/vi.0hxa9~pf214xe.png`,
+      screenshots: [
+        gtaViShot(6001, "poster_full.0az_iud2g3y4j.jpg"),
+        gtaViShot(6002, "desktop.0iky3x6.hl8fo.jpg"),
+        gtaViShot(6003, "launch-trailer.0.fbrrtu5j-9_.jpg"),
+        gtaViShot(6004, "an-extended-look.0zw.9~1j0ne~4.jpg"),
+        gtaViShot(6005, "screenshotsDesktop.0q9.0q677hl7h.jpg"),
+        gtaViShot(6006, "mediaDesktop.11iioep6d3wsf.jpg"),
+        gtaViShot(6007, "onlyInLeonidaDesktop.15y2n40f3axwo.jpg"),
+        gtaViShot(6008, "759127o57o8148.10o2xx0.4~r9c.jpg"),
+        gtaViShot(6009, "178ok8411a55o5.0bzs42.6~szfb.jpg"),
+      ],
+      movies: [
+        {
+          id: 6102,
+          name: "Grand Theft Auto VI — Trailer 2",
+          thumbnailUrl: "https://videos-rockstargames-com.akamaized.net/v4/cpys7u21/art/global.jpg",
+          youtubeId: "VQRLujxTm3c",
+          highlight: true,
+        },
+        {
+          id: 6101,
+          name: "Grand Theft Auto VI — Trailer 1",
+          thumbnailUrl: "https://videos-rockstargames-com.akamaized.net/v4/rkoCtr1r/art/global.jpg",
+          youtubeId: "QdBZY2fkU-0",
+          highlight: true,
+        },
+      ],
+      installed: false,
+      favorite: false,
+      isFree: false,
+      storeUrl: "https://www.rockstargames.com/VI",
+      playtimeMinutes: 0,
+      weeklyActivity: [],
+      releases: [],
+    },
+    aliases: [
+      "grand theft auto vi",
+      "grand theft auto 6",
+      "gta 6",
+      "gta6",
+      "gta vi",
+      "gtavi",
+      "vice city",
+      "leonida",
+      "rockstar",
+    ],
+    categoryIds: ["action", "adventure", "open-world", "shooter", "racing"],
+    ccu: 950000,
+    totalVotes: 600000,
+    rating: 97,
+    ownersScore: 120000000,
+  },
   // Riot Games (Free-to-Play)
   {
     game: {
@@ -454,6 +839,23 @@ export function resolveGameHeroUrl(
 
 const STEAM_CDN = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps";
 
+// URLs d'images déjà connues (ex. header_image / large_capsule_image hashés renvoyés par featuredcategories)
+const knownCoverFallbacks = new Map<number, string[]>();
+
+function registerSteamCoverFallbacks(appId: number, ...urls: Array<string | undefined>): void {
+  if (!appId) return;
+  const list = knownCoverFallbacks.get(appId) ?? [];
+  for (const raw of urls) {
+    const url = raw?.trim().replace(/^http:\/\//i, "https://");
+    if (url && !list.includes(url)) {
+      list.push(url);
+    }
+  }
+  if (list.length > 0) {
+    knownCoverFallbacks.set(appId, list);
+  }
+}
+
 export function steamCoverUrl(appId: number): string {
   return `${STEAM_CDN}/${appId}/library_600x900.jpg`;
 }
@@ -466,8 +868,12 @@ export function getSteamCoverFallbacks(appId: number, primaryUrl?: string): stri
     urls.push(fastPrimary);
   }
   if (appId > 0) {
+    const known = knownCoverFallbacks.get(appId) ?? [];
+    const resolved = resolvedCoverCache.get(appId);
     const candidates = [
       `${STEAM_CDN}/${appId}/library_600x900.jpg`,
+      ...(resolved ? [resolved] : []),
+      ...known,
       `${STEAM_CDN}/${appId}/header.jpg`,
       `${STEAM_CDN}/${appId}/library_600x900_2x.jpg`,
     ];
@@ -493,8 +899,12 @@ export function getSteamHeroFallbacks(
   const resolved = resolveGameHeroUrl(game);
   if (resolved) urls.push(resolved);
   if (game.steamAppId > 0) {
+    const known = knownCoverFallbacks.get(game.steamAppId) ?? [];
+    const resolvedCover = resolvedCoverCache.get(game.steamAppId);
     const candidates = [
       `${STEAM_CDN}/${game.steamAppId}/library_hero.jpg`,
+      ...known,
+      ...(resolvedCover ? [resolvedCover] : []),
       `${STEAM_CDN}/${game.steamAppId}/header.jpg`,
       `${STEAM_CDN}/${game.steamAppId}/capsule_616x353.jpg`,
     ];
@@ -529,8 +939,118 @@ interface SteamStoreSearchItem {
 
 interface SteamFeaturedItem {
   id: number;
+  type?: number;
   name: string;
+  discounted?: boolean;
+  final_price?: number;
+  windows_available?: boolean;
   header_image?: string;
+  large_capsule_image?: string;
+  small_capsule_image?: string;
+}
+
+interface SteamStoreQueryItem {
+  item_type?: number;
+  type?: number;
+  id?: number;
+  appid?: number;
+  visible?: boolean;
+  name?: string;
+  is_free?: boolean;
+  reviews?: {
+    summary_filtered?: {
+      review_count?: number;
+      percent_positive?: number;
+    };
+  };
+  basic_info?: {
+    short_description?: string;
+    developers?: Array<{ name?: string }>;
+    publishers?: Array<{ name?: string }>;
+  };
+  assets?: {
+    asset_url_format?: string;
+    library_capsule?: string;
+    library_capsule_2x?: string;
+    library_hero?: string;
+    header?: string;
+    main_capsule?: string;
+    small_capsule?: string;
+  };
+  release?: {
+    steam_release_date?: number;
+    is_coming_soon?: boolean;
+  };
+}
+
+interface SteamStoreQueryResponse {
+  response?: {
+    store_items?: SteamStoreQueryItem[];
+  };
+}
+
+const STEAM_STORE_ASSETS_CDN = "https://shared.akamai.steamstatic.com/store_item_assets";
+
+function buildSteamQueryAssetUrl(
+  format?: string,
+  filename?: string
+): string | undefined {
+  if (!format || !filename) return undefined;
+  const path = format.replace("${FILENAME}", filename).replace(/^\/+/, "");
+  return `${STEAM_STORE_ASSETS_CDN}/${path}`;
+}
+
+function mapSteamStoreQueryItem(
+  item: SteamStoreQueryItem,
+  categoryLabel?: string
+): Game | null {
+  const appId = item.appid ?? item.id ?? 0;
+  const name = item.name?.trim() ?? "";
+  if (!appId || !name || isNonGameSteamItem(appId, name)) return null;
+
+  const fmt = item.assets?.asset_url_format;
+  const libraryCapsule = buildSteamQueryAssetUrl(fmt, item.assets?.library_capsule);
+  const headerImg = buildSteamQueryAssetUrl(fmt, item.assets?.header);
+  const mainCapsule = buildSteamQueryAssetUrl(fmt, item.assets?.main_capsule);
+  const smallCapsule = buildSteamQueryAssetUrl(fmt, item.assets?.small_capsule);
+  const libraryHero = buildSteamQueryAssetUrl(fmt, item.assets?.library_hero);
+
+  registerSteamCoverFallbacks(appId, libraryCapsule, headerImg, mainCapsule, smallCapsule);
+
+  const releaseTs = item.release?.steam_release_date;
+  const releaseYear =
+    releaseTs && releaseTs > 0
+      ? new Date(releaseTs * 1000).getFullYear()
+      : new Date().getFullYear();
+
+  const reviewCount = item.reviews?.summary_filtered?.review_count ?? 0;
+  const pct = item.reviews?.summary_filtered?.percent_positive;
+  const rating = reviewCount >= 10 && typeof pct === "number" ? pct : undefined;
+
+  const developer =
+    item.basic_info?.developers?.[0]?.name?.trim() ||
+    item.basic_info?.publishers?.[0]?.name?.trim() ||
+    "Studio PC";
+
+  return {
+    id: `steam-${appId}`,
+    steamAppId: appId,
+    source: "steam",
+    title: name,
+    developer,
+    releaseYear,
+    rating,
+    genres: categoryLabel ? [categoryLabel] : [],
+    description: item.basic_info?.short_description?.replace(/<[^>]+>/g, "").trim() || "",
+    coverUrl: libraryCapsule || steamCoverUrl(appId),
+    heroUrl: libraryHero || headerImg || mainCapsule || steamHeroUrl(appId),
+    installed: false,
+    favorite: false,
+    isFree: item.is_free === true,
+    playtimeMinutes: 0,
+    weeklyActivity: [],
+    releases: [],
+  };
 }
 
 interface SteamSpyEntry {
@@ -595,7 +1115,13 @@ function mapSteamSpyEntry(raw: SteamSpyRaw, categoryLabel?: string): SteamSpyEnt
   };
 }
 
-function mapSteamBasicGame(appId: number, name: string, fallbackImg?: string): Game {
+function mapSteamBasicGame(
+  appId: number,
+  name: string,
+  fallbackImg?: string,
+  extraFallbackImgs?: Array<string | undefined>
+): Game {
+  registerSteamCoverFallbacks(appId, fallbackImg, ...(extraFallbackImgs ?? []));
   return {
     id: `steam-${appId}`,
     steamAppId: appId,
@@ -606,7 +1132,7 @@ function mapSteamBasicGame(appId: number, name: string, fallbackImg?: string): G
     genres: [],
     description: "",
     coverUrl: steamCoverUrl(appId),
-    heroUrl: steamHeroUrl(appId) || fallbackImg || "",
+    heroUrl: fallbackImg || steamHeroUrl(appId),
     installed: false,
     favorite: false,
     playtimeMinutes: 0,
@@ -617,7 +1143,312 @@ function mapSteamBasicGame(appId: number, name: string, fallbackImg?: string): G
 
 // Cache mémoire pour éviter les appels répétés lors du tri / pagination
 const steamSpyCache = new Map<string, SteamSpyEntry[]>();
-let featuredRecentCache: Game[] | null = null;
+const steamSpyInFlight = new Map<string, Promise<SteamSpyEntry[]>>();
+const recentCache = new Map<string, { games: Game[]; ts: number }>();
+const RECENT_CACHE_TTL_MS = 15 * 60_000;
+const searchCache = new Map<string, { games: Game[]; total: number; ts: number }>();
+const SEARCH_CACHE_TTL_MS = 5 * 60_000;
+const CATEGORY_CACHE_TTL_MS = 10 * 60_000;
+
+interface SteamSearchResultsPayload {
+  success?: number;
+  results_html?: string;
+  total_count?: number;
+  start?: number;
+}
+
+interface ParsedSteamSearchEntry {
+  game: Game;
+  hasPrimaryTag: boolean;
+  rating: number;
+  reviewCount: number;
+}
+
+interface CategorySearchCacheEntry {
+  primary: ParsedSteamSearchEntry[];
+  secondary: ParsedSteamSearchEntry[];
+  seenAppIds: Set<number>;
+  nextStart: number;
+  steamTotal: number;
+  exhausted: boolean;
+  ts: number;
+}
+
+const categorySearchCache = new Map<string, CategorySearchCacheEntry>();
+
+function parseSteamSearchResultsHtml(
+  html: string,
+  categoryLabel?: string,
+  requiredTagId?: number
+): ParsedSteamSearchEntry[] {
+  if (!html || typeof DOMParser === "undefined") return [];
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const rows = doc.querySelectorAll<HTMLAnchorElement>("a.search_result_row");
+  const out: ParsedSteamSearchEntry[] = [];
+  const fallbackYear = new Date().getFullYear();
+
+  for (const row of rows) {
+    const rawAppId = row.getAttribute("data-ds-appid")?.trim();
+    if (!rawAppId || !/^\d+$/.test(rawAppId)) continue;
+    const appId = Number(rawAppId);
+    if (!Number.isFinite(appId) || appId <= 0 || NON_GAME_STEAM_APP_IDS.has(appId)) {
+      continue;
+    }
+
+    const title = row.querySelector(".title")?.textContent?.trim();
+    if (!title) continue;
+
+    let hasPrimaryTag = true;
+    if (requiredTagId !== undefined) {
+      const rawTagIds = row.getAttribute("data-ds-tagids");
+      if (rawTagIds) {
+        try {
+          const parsedTags = JSON.parse(rawTagIds) as unknown;
+          hasPrimaryTag =
+            Array.isArray(parsedTags) &&
+            parsedTags.some((t) => Number(t) === requiredTagId);
+        } catch {
+          hasPrimaryTag = false;
+        }
+      } else {
+        hasPrimaryTag = false;
+      }
+    }
+
+    const releasedText = row.querySelector(".search_released")?.textContent?.trim() ?? "";
+    const yearMatch = releasedText.match(/\b(19\d{2}|20\d{2})\b/);
+    const releaseYear = yearMatch ? Number(yearMatch[1]) : fallbackYear;
+
+    let rating: number | undefined;
+    let reviewCount = 0;
+    const reviewTooltip =
+      row.querySelector(".search_review_summary")?.getAttribute("data-tooltip-html") ?? "";
+    if (reviewTooltip) {
+      const pctMatch = reviewTooltip.match(/(\d{1,3})\s*%/);
+      if (pctMatch) {
+        rating = Number(pctMatch[1]);
+      }
+      const countMatch = reviewTooltip.match(
+        /(\d[\d\s,.\u00a0]*)\s+(?:user|évaluations|reviews|avis)/i
+      );
+      if (countMatch) {
+        const digits = countMatch[1].replace(/[^\d]/g, "");
+        if (digits) reviewCount = Number(digits);
+      }
+    }
+
+    const priceContainer = row.querySelector(".search_price_discount_combined");
+    const rawPriceFinal = priceContainer?.getAttribute("data-price-final")?.trim();
+    const priceText =
+      row.querySelector(".discount_final_price, .search_price")?.textContent?.trim() ?? "";
+    const isFree =
+      rawPriceFinal === "0" ||
+      /^(free(\s+to\s+play)?|gratuit(\s+pour\s+jouer)?)$/i.test(priceText);
+
+    const capsuleImg = row.querySelector<HTMLImageElement>(".search_capsule img")?.src;
+    if (capsuleImg) {
+      registerSteamCoverFallbacks(appId, capsuleImg);
+    }
+
+    const game: Game = {
+      id: `steam-${appId}`,
+      steamAppId: appId,
+      source: "steam",
+      title,
+      developer: "Steam",
+      releaseYear,
+      rating,
+      genres: categoryLabel ? [categoryLabel] : [],
+      description: "",
+      coverUrl: steamCoverUrl(appId),
+      heroUrl: capsuleImg || steamHeroUrl(appId),
+      installed: false,
+      favorite: false,
+      isFree,
+      playtimeMinutes: 0,
+      weeklyActivity: [],
+      releases: [],
+    };
+
+    out.push({
+      game,
+      hasPrimaryTag,
+      rating: rating ?? 0,
+      reviewCount,
+    });
+  }
+
+  return out;
+}
+
+function buildSteamCategoryQuery(
+  tagId: number,
+  sort: CatalogSort,
+  start: number,
+  count: number,
+  lang: string,
+  cc: string,
+  extra?: { term?: string; forceReleasedDesc?: boolean }
+): string {
+  const params = new URLSearchParams();
+  params.set("query", "");
+  if (extra?.term) {
+    params.set("term", extra.term);
+  }
+  params.set("start", String(start));
+  params.set("count", String(count));
+  params.set("dynamic_data", "");
+  params.set("tags", String(tagId));
+  // 998 = Jeux uniquement (exclut logiciels/utilitaires, DLC, soundtracks, outils)
+  params.set("category1", "998");
+  params.set("infinite", "1");
+  params.set("l", lang);
+  params.set("cc", cc);
+
+  if (extra?.forceReleasedDesc) {
+    params.set("sort_by", "Released_DESC");
+  } else if (sort === "trending") {
+    params.set("filter", "globaltopsellers");
+  } else if (sort === "recent") {
+    params.set("filter", "popularnew");
+  } else {
+    // popular & top_rated : pertinence/popularité Steam, puis tri par note côté client pour top_rated
+    params.set("sort_by", "_ASC");
+  }
+
+  return params.toString();
+}
+
+async function fetchSteamCategoryGames(
+  cat: CatalogCategory,
+  sort: CatalogSort,
+  minCount: number,
+  signal?: AbortSignal
+): Promise<{ games: Game[]; total: number; hasMoreRemote: boolean }> {
+  const lang = getSteamLang();
+  const cc = getSteamCc();
+  const cacheKey = `${lang}:${cc}:${cat.id}:${sort}`;
+  let entry = categorySearchCache.get(cacheKey);
+  if (entry && Date.now() - entry.ts > CATEGORY_CACHE_TTL_MS) {
+    categorySearchCache.delete(cacheKey);
+    entry = undefined;
+  }
+  if (!entry) {
+    entry = {
+      primary: [],
+      secondary: [],
+      seenAppIds: new Set<number>(),
+      nextStart: 0,
+      steamTotal: 0,
+      exhausted: false,
+      ts: Date.now(),
+    };
+    categorySearchCache.set(cacheKey, entry);
+  }
+
+  const pageSize = sort === "top_rated" ? 100 : 50;
+  const targetCount = sort === "top_rated" ? Math.max(minCount, 80) : minCount;
+  let pagesFetched = 0;
+  const maxPagesPerCall = 3;
+
+  while (entry.primary.length < targetCount && !entry.exhausted && pagesFetched < maxPagesPerCall) {
+    const qs = buildSteamCategoryQuery(
+      cat.steamTagId,
+      sort,
+      entry.nextStart,
+      pageSize,
+      lang,
+      cc
+    );
+    const payload = await fetchSteamStoreSearchJson<SteamSearchResultsPayload>(qs, signal);
+    if (!payload || !payload.results_html) {
+      if (entry.nextStart === 0 && sort === "recent") {
+        // Fallback pour catégories rares sans "popularnew"
+        const fallbackQs = buildSteamCategoryQuery(
+          cat.steamTagId,
+          sort,
+          0,
+          pageSize,
+          lang,
+          cc,
+          { forceReleasedDesc: true }
+        );
+        const fallbackPayload = await fetchSteamStoreSearchJson<SteamSearchResultsPayload>(
+          fallbackQs,
+          signal
+        );
+        if (fallbackPayload?.results_html) {
+          const parsed = parseSteamSearchResultsHtml(
+            fallbackPayload.results_html,
+            cat.label,
+            cat.steamTagId
+          );
+          for (const item of parsed) {
+            if (entry.seenAppIds.has(item.game.steamAppId)) continue;
+            entry.seenAppIds.add(item.game.steamAppId);
+            if (item.hasPrimaryTag) entry.primary.push(item);
+            else entry.secondary.push(item);
+          }
+          entry.steamTotal = fallbackPayload.total_count ?? entry.primary.length;
+          entry.nextStart += pageSize;
+          entry.exhausted = entry.nextStart >= entry.steamTotal || parsed.length === 0;
+          break;
+        }
+      }
+      if (entry.primary.length === 0 && entry.secondary.length === 0) {
+        throw new Error("Steam Store Search indisponible");
+      }
+      entry.exhausted = true;
+      break;
+    }
+
+    const parsed = parseSteamSearchResultsHtml(
+      payload.results_html,
+      cat.label,
+      cat.steamTagId
+    );
+    for (const item of parsed) {
+      if (entry.seenAppIds.has(item.game.steamAppId)) continue;
+      entry.seenAppIds.add(item.game.steamAppId);
+      if (item.hasPrimaryTag) entry.primary.push(item);
+      else entry.secondary.push(item);
+    }
+
+    entry.steamTotal = payload.total_count ?? entry.steamTotal;
+    entry.nextStart += pageSize;
+    pagesFetched++;
+
+    if (
+      parsed.length === 0 ||
+      (entry.steamTotal > 0 && entry.nextStart >= entry.steamTotal) ||
+      entry.nextStart >= 500
+    ) {
+      entry.exhausted = true;
+    }
+  }
+
+  let orderedEntries = [...entry.primary];
+  if (entry.exhausted && orderedEntries.length < 24 && entry.secondary.length > 0) {
+    orderedEntries = [...orderedEntries, ...entry.secondary];
+  }
+
+  if (sort === "top_rated") {
+    orderedEntries.sort((a, b) => {
+      const aQualified = a.reviewCount >= 500 ? 1 : 0;
+      const bQualified = b.reviewCount >= 500 ? 1 : 0;
+      if (aQualified !== bQualified) return bQualified - aQualified;
+      return b.rating - a.rating || b.reviewCount - a.reviewCount;
+    });
+  }
+
+  return {
+    games: orderedEntries.map((e) => e.game),
+    total: entry.exhausted
+      ? orderedEntries.length
+      : Math.max(orderedEntries.length, entry.steamTotal),
+    hasMoreRemote: !entry.exhausted,
+  };
+}
 
 async function fetchSteamSpyList(
   cacheKey: string,
@@ -626,45 +1457,205 @@ async function fetchSteamSpyList(
   signal?: AbortSignal
 ): Promise<SteamSpyEntry[]> {
   const cached = steamSpyCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached && cached.length > 0) return cached;
 
-  const data = await fetchSteamSpyJson<Record<string, SteamSpyRaw>>(queryString, signal);
-  const entries = Object.values(data)
-    .filter((item) => item && item.appid && item.name)
-    .map((item) => mapSteamSpyEntry(item, categoryLabel));
+  const existing = steamSpyInFlight.get(cacheKey);
+  if (existing) {
+    const entries = await existing;
+    if (signal?.aborted) throw makeAbortError();
+    return entries;
+  }
 
-  steamSpyCache.set(cacheKey, entries);
-  return entries;
+  const promise = (async () => {
+    const data = await fetchSteamSpyJson<Record<string, SteamSpyRaw>>(queryString, signal);
+    const entries = Object.values(data ?? {})
+      .filter(
+        (item) =>
+          item &&
+          item.appid &&
+          item.name &&
+          !isNonGameSteamItem(item.appid, item.name)
+      )
+      .map((item) => mapSteamSpyEntry(item, categoryLabel));
+
+    if (entries.length > 0) {
+      steamSpyCache.set(cacheKey, entries);
+    }
+    return entries;
+  })();
+
+  steamSpyInFlight.set(cacheKey, promise);
+  try {
+    const entries = await promise;
+    if (signal?.aborted) throw makeAbortError();
+    return entries;
+  } finally {
+    steamSpyInFlight.delete(cacheKey);
+  }
 }
 
-async function fetchSteamRecent(signal?: AbortSignal): Promise<Game[]> {
-  if (featuredRecentCache) return featuredRecentCache;
+const RECENT_WINDOW_PRIMARY_SEC = 180 * 86_400;
+const RECENT_WINDOW_FALLBACK_SEC = 365 * 86_400;
+
+async function fetchSteamRecent(
+  signal?: AbortSignal,
+  category?: CatalogCategory
+): Promise<Game[]> {
+  const lang = getSteamLang();
+  const cc = getSteamCc();
+  const cacheKey = `${lang}:${cc}:${category?.id ?? "all"}`;
+  const cached = recentCache.get(cacheKey);
+  if (cached && cached.games.length > 0 && Date.now() - cached.ts < RECENT_CACHE_TTL_MS) {
+    return cached.games;
+  }
+
+  // 1. Source primaire : Steam IStoreQueryService (sort=12 Nouveautés populaires, jeux uniquement, déjà sortis)
+  const filters: Record<string, unknown> = {
+    released_only: true,
+    type_filters: {
+      include_games: true,
+      include_dlc: false,
+      include_hardware: false,
+      include_software: false,
+      include_demos: false,
+      include_mods: false,
+      include_videos: false,
+    },
+  };
+  if (category?.steamTagId) {
+    filters.tagids_must_match = [{ tagids: [category.steamTagId] }];
+  }
+
+  const inputJson = JSON.stringify({
+    query: {
+      filters,
+      sort: 12,
+      count: 150,
+    },
+    context: {
+      language: lang,
+      country_code: cc,
+      steam_realm: 1,
+    },
+    data_request: {
+      include_basic_info: true,
+      include_release: true,
+      include_reviews: true,
+      include_assets: true,
+    },
+  });
+
+  const queryData = await fetchSteamWebApiJson<SteamStoreQueryResponse>(
+    `IStoreQueryService/Query/v1/?input_json=${encodeURIComponent(inputJson)}`,
+    signal
+  ).catch((err) => {
+    if ((err as Error)?.name === "AbortError") throw err;
+    return null;
+  });
+
+  const rawItems = queryData?.response?.store_items ?? [];
+  if (rawItems.length > 0) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const collectWithinWindow = (windowSec: number): Game[] => {
+      const minTs = nowSec - windowSec;
+      const seen = new Set<number>();
+      const list: Game[] = [];
+      for (const item of rawItems) {
+        if (item.visible === false) continue;
+        if (item.type !== undefined && item.type !== 0) continue;
+        if (item.item_type !== undefined && item.item_type !== 0) continue;
+        if (item.release?.is_coming_soon) continue;
+        const releaseTs = item.release?.steam_release_date ?? 0;
+        if (releaseTs <= 0 || releaseTs > nowSec || releaseTs < minTs) continue;
+        const appId = item.appid ?? item.id ?? 0;
+        if (!appId || seen.has(appId)) continue;
+        const mapped = mapSteamStoreQueryItem(item, category?.label);
+        if (!mapped) continue;
+        seen.add(appId);
+        list.push(mapped);
+      }
+      return list;
+    };
+
+    let games = collectWithinWindow(RECENT_WINDOW_PRIMARY_SEC);
+    if (games.length < 24) {
+      games = collectWithinWindow(RECENT_WINDOW_FALLBACK_SEC);
+    }
+
+    if (games.length > 0) {
+      recentCache.set(cacheKey, { games, ts: Date.now() });
+      return games;
+    }
+  }
+
+  // 2. Repli : Steam featuredcategories (strictement new_releases, sans top_sellers ni coming_soon)
+  if (category) {
+    return [];
+  }
 
   const data = await fetchSteamStoreJson<{
     new_releases?: { items?: SteamFeaturedItem[] };
-    top_sellers?: { items?: SteamFeaturedItem[] };
-    coming_soon?: { items?: SteamFeaturedItem[] };
-  }>(`featuredcategories?l=${getSteamLang()}&cc=${getSteamCc()}`, signal);
+  }>(`featuredcategories?l=${lang}&cc=${cc}`, signal);
   if (!data) {
     throw new Error("Steam Store indisponible");
   }
 
-  const buckets = [
-    ...(data.new_releases?.items ?? []),
-    ...(data.top_sellers?.items ?? []),
-    ...(data.coming_soon?.items ?? []),
-  ];
-
   const seen = new Set<number>();
   const games: Game[] = [];
-  for (const item of buckets) {
+  for (const item of data.new_releases?.items ?? []) {
     if (!item.id || seen.has(item.id)) continue;
+    if (item.type !== undefined && item.type !== 0) continue;
+    if (item.windows_available === false) continue;
+    if (isNonGameSteamItem(item.id, item.name)) continue;
     seen.add(item.id);
-    games.push(mapSteamBasicGame(item.id, item.name, item.header_image));
+    const primaryFallback = item.header_image || item.large_capsule_image;
+    const game = mapSteamBasicGame(item.id, item.name, primaryFallback, [
+      item.large_capsule_image,
+      item.small_capsule_image,
+    ]);
+    if (typeof item.final_price === "number") {
+      game.isFree = item.final_price === 0 && !item.discounted;
+    }
+    games.push(game);
   }
 
-  featuredRecentCache = games;
+  if (games.length > 0) {
+    recentCache.set(cacheKey, { games, ts: Date.now() });
+  }
   return games;
+}
+
+function searchCachedFallbackGames(query: string): Game[] {
+  const q = normalizeGameTitle(query);
+  if (!q) return [];
+  const tokens = q.split(" ").filter(Boolean);
+  const seen = new Set<string>();
+  const scored: Array<{ game: Game; score: number }> = [];
+
+  const consider = (game: Game) => {
+    if (seen.has(game.id)) return;
+    seen.add(game.id);
+    const norm = normalizeGameTitle(game.title);
+    if (!norm) return;
+    let score = 0;
+    if (norm === q) score = 100;
+    else if (norm.startsWith(q)) score = 85;
+    else if (norm.includes(q)) score = 70;
+    else if (tokens.length > 0 && tokens.every((tok) => norm.includes(tok))) score = 55;
+    if (score > 0) scored.push({ game, score });
+  };
+
+  for (const entry of recentCache.values()) {
+    for (const g of entry.games) consider(g);
+  }
+  for (const entries of steamSpyCache.values()) {
+    for (const e of entries) consider(e.game);
+  }
+
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 24)
+    .map((x) => x.game);
 }
 
 function sortEntries(entries: SteamSpyEntry[], sort: CatalogSort): SteamSpyEntry[] {
@@ -733,15 +1724,87 @@ export async function queryCatalogGames(
 
   // 1. Recherche libre sur tout le catalogue Steam (sans clé API) + Riot / Epic F2P
   if (trimmed) {
-    const externalMatches = matchExternalCatalogGames(trimmed);
+    const activeCat = categoryId
+      ? CATALOG_CATEGORIES.find((c) => c.id === categoryId) ?? null
+      : null;
+    const externalMatches = matchExternalCatalogGames(trimmed).filter((g) => {
+      if (!activeCat) return true;
+      const ext = EXTERNAL_FREE_CATALOG_ENTRIES.find((e) => e.game.id === g.id);
+      return ext ? ext.categoryIds.includes(activeCat.id) : true;
+    });
+    const cacheKey = `${getSteamLang()}:${getSteamCc()}:${activeCat?.id ?? "all"}:${trimmed.toLowerCase()}`;
+    const cachedSearch = searchCache.get(cacheKey);
+    if (cachedSearch && Date.now() - cachedSearch.ts < SEARCH_CACHE_TTL_MS) {
+      const ordered = applyFreeToPlayOrder(
+        cachedSearch.games,
+        false,
+        deprioritizeFreeToPlay
+      );
+      return {
+        games: ordered,
+        hasMore: false,
+        total: cachedSearch.total,
+      };
+    }
+
+    // Si un genre est actif en même temps que la recherche texte, utiliser Steam Store Search filtré jeux + tag
+    if (activeCat) {
+      const qs = buildSteamCategoryQuery(
+        activeCat.steamTagId,
+        "popular",
+        0,
+        50,
+        getSteamLang(),
+        getSteamCc(),
+        { term: trimmed }
+      );
+      const payload = await fetchSteamStoreSearchJson<SteamSearchResultsPayload>(qs, signal).catch(
+        (err) => {
+          if ((err as Error)?.name === "AbortError") throw err;
+          return null;
+        }
+      );
+      if (payload?.results_html) {
+        const parsed = parseSteamSearchResultsHtml(
+          payload.results_html,
+          activeCat.label,
+          activeCat.steamTagId
+        );
+        const primary = parsed.filter((p) => p.hasPrimaryTag).map((p) => p.game);
+        const secondary = parsed.filter((p) => !p.hasPrimaryTag).map((p) => p.game);
+        const steamGames = primary.length > 0 ? [...primary, ...secondary] : secondary;
+        const combined = [...externalMatches, ...steamGames];
+        const total = combined.length;
+
+        if (searchCache.size >= 100) {
+          const firstKey = searchCache.keys().next().value;
+          if (firstKey) searchCache.delete(firstKey);
+        }
+        searchCache.set(cacheKey, { games: combined, total, ts: Date.now() });
+
+        const games = applyFreeToPlayOrder(combined, false, deprioritizeFreeToPlay);
+        return { games, hasMore: false, total };
+      }
+    }
+
     const data = await fetchSteamStoreJson<{ items?: SteamStoreSearchItem[]; total?: number }>(
       `storesearch/?term=${encodeURIComponent(trimmed)}&l=${getSteamLang()}&cc=${getSteamCc()}`,
-      signal
-    ).catch(() => null);
+      signal,
+      { allowDuringCooldown: true, retries: 1 }
+    ).catch((err) => {
+      if ((err as Error)?.name === "AbortError") throw err;
+      return null;
+    });
     if (!data) {
-      if (externalMatches.length > 0) {
+      const cachedFallbacks = searchCachedFallbackGames(trimmed);
+      const seenFallback = new Set(externalMatches.map((g) => g.id));
+      const combinedFallback = [
+        ...externalMatches,
+        ...cachedFallbacks.filter((g) => !seenFallback.has(g.id)),
+      ];
+      if (combinedFallback.length > 0) {
         const ordered = applyFreeToPlayOrder(
-          externalMatches,
+          combinedFallback,
           false,
           deprioritizeFreeToPlay
         );
@@ -753,65 +1816,143 @@ export async function queryCatalogGames(
       }
       throw new Error("Recherche Steam échouée");
     }
-    const items = data.items ?? [];
+    const items = (data.items ?? []).filter(
+      (it) => it && it.id && !isNonGameSteamItem(it.id, it.name)
+    );
     const steamGames = items.map((it) => mapSteamBasicGame(it.id, it.name, it.tiny_image));
+    const combined = [...externalMatches, ...steamGames];
+    const total = (data.total ?? steamGames.length) + externalMatches.length;
+
+    if (searchCache.size >= 100) {
+      const firstKey = searchCache.keys().next().value;
+      if (firstKey) searchCache.delete(firstKey);
+    }
+    searchCache.set(cacheKey, { games: combined, total, ts: Date.now() });
+
     const games = applyFreeToPlayOrder(
-      [...externalMatches, ...steamGames],
+      combined,
       false,
       deprioritizeFreeToPlay
     );
     return {
       games,
       hasMore: false,
-      total: (data.total ?? steamGames.length) + externalMatches.length,
+      total,
     };
   }
 
-  // 2. Filtrage par genre ou tag (SteamSpy : +500 jeux par genre/tag + Riot / Epic F2P)
+  // 2. Filtrage par genre ou tag (Nouveautés via IStoreQueryService, sinon Steam Store Search + fallback SteamSpy)
   if (categoryId) {
     const cat = CATALOG_CATEGORIES.find((c) => c.id === categoryId);
     if (cat) {
-      const qs =
-        cat.kind === "genre"
-          ? `request=genre&genre=${encodeURIComponent(cat.apiValue)}`
-          : `request=tag&tag=${encodeURIComponent(cat.apiValue)}`;
-      const entries = await fetchSteamSpyList(
-        `${cat.kind}:${cat.apiValue}`,
-        qs,
-        cat.label,
-        signal
-      );
-      const externalForCategory: SteamSpyEntry[] = EXTERNAL_FREE_CATALOG_ENTRIES.filter((r) =>
-        r.categoryIds.includes(cat.id)
-      ).map(({ game, ccu, totalVotes, rating, ownersScore }) => ({
-        game,
-        ccu,
-        totalVotes,
-        rating,
-        ownersScore,
-      }));
-      const sorted = sortEntries(
-        [...externalForCategory, ...entries],
-        sort === "recent" ? "trending" : sort
-      );
-      const ordered = applyFreeToPlayOrder(
-        sorted.map((e) => e.game),
-        hideFreeToPlay && (sort === "trending" || sort === "popular"),
-        deprioritizeFreeToPlay
-      );
-      const slice = ordered.slice(offset, offset + limit);
-      return {
-        games: slice,
-        hasMore: offset + limit < ordered.length,
-        total: ordered.length,
-      };
+      if (sort === "recent") {
+        const minRecentYear = new Date().getFullYear() - 1;
+        const recentExternal = EXTERNAL_FREE_CATALOG_ENTRIES.filter(
+          (entry) =>
+            entry.categoryIds.includes(cat.id) &&
+            entry.game.releaseYear >= minRecentYear
+        ).map((entry) => entry.game);
+        const steamRecentForCat = await fetchSteamRecent(signal, cat).catch((err) => {
+          if ((err as Error)?.name === "AbortError") throw err;
+          return [];
+        });
+        if (steamRecentForCat.length > 0 || recentExternal.length > 0) {
+          const seenCat = new Set(recentExternal.map((g) => g.id));
+          const ordered = applyFreeToPlayOrder(
+            [...recentExternal, ...steamRecentForCat.filter((g) => !seenCat.has(g.id))],
+            false,
+            deprioritizeFreeToPlay
+          );
+          const slice = ordered.slice(offset, offset + limit);
+          return {
+            games: slice,
+            hasMore: offset + limit < ordered.length,
+            total: ordered.length,
+          };
+        }
+      }
+
+      const shouldHideF2P =
+        hideFreeToPlay && (sort === "trending" || sort === "popular");
+      const externalGames =
+        sort === "recent"
+          ? []
+          : EXTERNAL_FREE_CATALOG_ENTRIES.filter((r) =>
+              r.categoryIds.includes(cat.id)
+            ).map((r) => r.game);
+
+      try {
+        // Demande un léger tampon pour compenser un éventuel filtrage Free-to-Play
+        const minNeeded = offset + limit + (shouldHideF2P ? 24 : 0);
+        const result = await fetchSteamCategoryGames(cat, sort, minNeeded, signal);
+        const seenIds = new Set(result.games.map((g) => g.id));
+        const merged = [
+          ...result.games,
+          ...externalGames.filter((g) => !seenIds.has(g.id)),
+        ];
+        const ordered = applyFreeToPlayOrder(
+          merged,
+          shouldHideF2P,
+          deprioritizeFreeToPlay
+        );
+        const slice = ordered.slice(offset, offset + limit);
+        const hasMore = offset + limit < ordered.length || result.hasMoreRemote;
+        return {
+          games: slice,
+          hasMore,
+          total: Math.max(ordered.length, result.total),
+        };
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") throw err;
+        // Fallback SteamSpy (filtré contre les logiciels utilitaires) si Steam Store Search échoue
+        const qs =
+          cat.kind === "genre"
+            ? `request=genre&genre=${encodeURIComponent(cat.apiValue)}`
+            : `request=tag&tag=${encodeURIComponent(cat.apiValue)}`;
+        const entries = await fetchSteamSpyList(
+          `${cat.kind}:${cat.apiValue}`,
+          qs,
+          cat.label,
+          signal
+        );
+        const externalForCategory: SteamSpyEntry[] = EXTERNAL_FREE_CATALOG_ENTRIES.filter((r) =>
+          r.categoryIds.includes(cat.id)
+        ).map(({ game, ccu, totalVotes, rating, ownersScore }) => ({
+          game,
+          ccu,
+          totalVotes,
+          rating,
+          ownersScore,
+        }));
+        const sorted = sortEntries(
+          [...externalForCategory, ...entries],
+          sort === "recent" ? "trending" : sort
+        );
+        const ordered = applyFreeToPlayOrder(
+          sorted.map((e) => e.game),
+          shouldHideF2P,
+          deprioritizeFreeToPlay
+        );
+        const slice = ordered.slice(offset, offset + limit);
+        return {
+          games: slice,
+          hasMore: offset + limit < ordered.length,
+          total: ordered.length,
+        };
+      }
     }
   }
 
-  // 3. Nouveautés / Récents (Steam Featured)
+  // 3. Nouveautés / Récents (Steam IStoreQueryService + sorties récentes externes)
   if (sort === "recent") {
+    const minRecentYear = new Date().getFullYear() - 1;
+    const recentExternal = EXTERNAL_FREE_CATALOG_ENTRIES.filter(
+      (entry) => entry.game.releaseYear >= minRecentYear
+    ).map((entry) => entry.game);
+    const steamRecent = await fetchSteamRecent(signal);
+    const seenRecent = new Set(recentExternal.map((g) => g.id));
     const recent = applyFreeToPlayOrder(
-      await fetchSteamRecent(signal),
+      [...recentExternal, ...steamRecent.filter((g) => !seenRecent.has(g.id))],
       false,
       deprioritizeFreeToPlay
     );
@@ -825,12 +1966,35 @@ export async function queryCatalogGames(
 
   // 4. Populaires / Tendances / Mieux notés (SteamSpy Top 100 + Riot / Epic F2P)
   const endpoint = sort === "top_rated" ? "top100forever" : "top100in2weeks";
-  const entries = await fetchSteamSpyList(
-    endpoint,
-    `request=${endpoint}`,
-    undefined,
-    signal
-  );
+  let entries: SteamSpyEntry[] = [];
+  try {
+    entries = await fetchSteamSpyList(
+      endpoint,
+      `request=${endpoint}`,
+      undefined,
+      signal
+    );
+  } catch (err) {
+    if ((err as Error)?.name === "AbortError") throw err;
+    const altKey = endpoint === "top100forever" ? "top100in2weeks" : "top100forever";
+    const altCached = steamSpyCache.get(altKey);
+    if (altCached && altCached.length > 0) {
+      entries = altCached;
+    } else {
+      const recentFallback = await fetchSteamRecent(signal).catch(() => []);
+      if (recentFallback.length > 0) {
+        entries = recentFallback.map((game) => ({
+          game,
+          ccu: 0,
+          totalVotes: 0,
+          rating: game.rating ?? 0,
+          ownersScore: 0,
+        }));
+      } else {
+        throw err;
+      }
+    }
+  }
   const externalEntries: SteamSpyEntry[] = EXTERNAL_FREE_CATALOG_ENTRIES.map(
     ({ game, ccu, totalVotes, rating, ownersScore }) => ({
       game,
@@ -1045,6 +2209,32 @@ function toHttps(url?: string): string | undefined {
   return url.replace(/^http:\/\//i, "https://");
 }
 
+const inFlightCoverResolves = new Map<number, Promise<string | null>>();
+let activeCoverResolves = 0;
+const MAX_CONCURRENT_COVER_RESOLVES = 2;
+const coverResolveQueue: Array<() => void> = [];
+
+function acquireCoverResolveSlot(): Promise<void> {
+  if (activeCoverResolves < MAX_CONCURRENT_COVER_RESOLVES) {
+    activeCoverResolves += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    coverResolveQueue.push(() => {
+      activeCoverResolves += 1;
+      resolve();
+    });
+  });
+}
+
+function releaseCoverResolveSlot(): void {
+  activeCoverResolves = Math.max(0, activeCoverResolves - 1);
+  const next = coverResolveQueue.shift();
+  if (next) {
+    setTimeout(next, 180);
+  }
+}
+
 export async function resolveHashedSteamCover(
   appId: number,
   signal?: AbortSignal
@@ -1053,18 +2243,47 @@ export async function resolveHashedSteamCover(
   if (resolvedCoverCache.has(appId)) {
     return resolvedCoverCache.get(appId) ?? null;
   }
-  try {
-    const json = await fetchSteamStoreJson<SteamAppDetailsResponse>(
-      `appdetails?appids=${appId}&l=${getSteamLang()}`,
-      signal
-    );
-    if (!json) return null;
-    const d = json[String(appId)]?.data;
-    const url = d?.header_image || d?.capsule_image || null;
-    resolvedCoverCache.set(appId, url);
-    return url;
-  } catch {
+  const known = knownCoverFallbacks.get(appId);
+  if (known && known.length > 0) {
+    resolvedCoverCache.set(appId, known[0]);
+    return known[0];
+  }
+  if (Date.now() < steamStoreRateLimitedUntil) {
     return null;
+  }
+
+  const existing = inFlightCoverResolves.get(appId);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<string | null> => {
+    await acquireCoverResolveSlot();
+    try {
+      if (signal?.aborted || Date.now() < steamStoreRateLimitedUntil) {
+        return null;
+      }
+      const json = await fetchSteamStoreJson<SteamAppDetailsResponse>(
+        `appdetails?appids=${appId}&l=${getSteamLang()}`,
+        signal,
+        { allowDuringCooldown: false, retries: 0 }
+      );
+      if (!json) return null;
+      const d = json[String(appId)]?.data;
+      const url = toHttps(d?.header_image || d?.capsule_image) ?? null;
+      resolvedCoverCache.set(appId, url);
+      if (url) registerSteamCoverFallbacks(appId, url);
+      return url;
+    } catch {
+      return null;
+    } finally {
+      releaseCoverResolveSlot();
+    }
+  })();
+
+  inFlightCoverResolves.set(appId, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlightCoverResolves.delete(appId);
   }
 }
 

@@ -450,6 +450,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           riot: "Riot Games",
           ubisoft: "Ubisoft Connect",
           ea: "EA App",
+          rockstar: "Rockstar Games",
           source: "Source externe",
           local: "Jeu local",
         };

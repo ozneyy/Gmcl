@@ -120,6 +120,14 @@ export const GAME_SOURCES: Record<GameSource, SourceMeta> = {
     coverClass: "bg-[#260d14]/80 text-[#fb7185] border-[#f43f5e]/40 backdrop-blur-md",
     icon: <RemoteBrandIcon slug="ea" color="fb7185" alt="EA App" size={30} />,
   },
+  rockstar: {
+    id: "rockstar",
+    label: "Rockstar Games",
+    shortLabel: "Rockstar",
+    colorClass: "bg-[#fcaf17]/15 text-[#b45309] dark:text-[#fcaf17] border-[#fcaf17]/35",
+    coverClass: "bg-[#261a05]/80 text-[#fcaf17] border-[#fcaf17]/45 backdrop-blur-md",
+    icon: <RemoteBrandIcon slug="rockstargames" color="fcaf17" alt="Rockstar Games" size={30} />,
+  },
   source: {
     id: "source",
     label: "Source externe",
@@ -213,6 +221,10 @@ export function SourceBadge({
       ? surface === "cover"
         ? "text-[#fb7185]"
         : "text-[#e11d48] dark:text-[#fb7185]"
+      : resolved === "rockstar"
+      ? surface === "cover"
+        ? "text-[#fcaf17]"
+        : "text-[#b45309] dark:text-[#fcaf17]"
       : resolved === "source"
       ? dynamicSourceColor
         ? surface === "cover"

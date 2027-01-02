@@ -9,14 +9,20 @@ import {
   ModalFooter,
   ModalHeader,
   Spinner,
+  Switch,
 } from "@heroui/react";
 import {
   Archive,
   ArrowsClockwise,
   ClockCounterClockwise,
+  Cloud,
+  CloudArrowDown,
+  CloudArrowUp,
+  Desktop,
   FloppyDisk,
   FolderOpen,
   FolderPlus,
+  Trash,
   X,
 } from "@phosphor-icons/react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -25,6 +31,10 @@ import { useTranslation } from "@/lib/i18n";
 import {
   isTauri,
   nativeBackupSaveZip,
+  nativeCloudDeleteSnapshot,
+  nativeCloudGetGameStatus,
+  nativeCloudRestoreGameSave,
+  nativeCloudUploadGameSave,
   nativeDetectGameSaves,
   nativeOpenSaveFolder,
   nativeRestoreSaveZip,
@@ -33,7 +43,12 @@ import {
   pickZipFile,
 } from "@/services/tauriBridge";
 import { useAppStore } from "@/stores/useAppStore";
-import type { DetectedSaveLocation, Game } from "@/types/gmcl";
+import type {
+  CloudSnapshotMeta,
+  CloudSyncStatus,
+  DetectedSaveLocation,
+  Game,
+} from "@/types/gmcl";
 
 interface GameSavesCardProps {
   game: Game;
@@ -104,6 +119,26 @@ function buildWebPreviewSaves(game: Game): DetectedSaveLocation[] {
 export function GameSavesCard({ game, accentIconClass }: GameSavesCardProps) {
   const { t, locale } = useTranslation();
   const setGameSavePath = useAppStore((s) => s.setGameSavePath);
+  const cloudCfg = useAppStore((s) => s.settings.cloudSaves);
+  const updateSettings = useAppStore((s) => s.updateSettings);
+
+  const isGameIncludedInCloud =
+    cloudCfg?.syncMode === "all" ||
+    (cloudCfg?.selectedGameIds ?? []).includes(game.id);
+
+  const handleToggleGameCloudInclude = (checked: boolean) => {
+    if (!cloudCfg) return;
+    const next = new Set(cloudCfg.selectedGameIds ?? []);
+    if (checked) next.add(game.id);
+    else next.delete(game.id);
+    updateSettings({
+      cloudSaves: {
+        ...cloudCfg,
+        syncMode: "selected",
+        selectedGameIds: Array.from(next),
+      },
+    });
+  };
 
   const [locations, setLocations] = useState<DetectedSaveLocation[]>([]);
   const [loading, setLoading] = useState(false);
@@ -112,6 +147,139 @@ export function GameSavesCard({ game, accentIconClass }: GameSavesCardProps) {
     null
   );
   const [restoreTarget, setRestoreTarget] = useState<DetectedSaveLocation | null>(null);
+
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus | null>(null);
+  const [cloudBusy, setCloudBusy] = useState<"upload" | "status" | "restore" | null>(null);
+  const [cloudHistoryOpen, setCloudHistoryOpen] = useState(false);
+  const [deletingSnapId, setDeletingSnapId] = useState<string | null>(null);
+
+  const primaryLocalSave = locations.find((l) => l.exists && l.fileCount > 0) ?? null;
+
+  const refreshCloudStatus = useCallback(
+    async (localSavePath?: string | null) => {
+      if (!isTauri() || !cloudCfg?.enabled || !cloudCfg.remoteName) {
+        setCloudStatus(null);
+        return;
+      }
+      setCloudBusy("status");
+      try {
+        const res = await nativeCloudGetGameStatus({
+          config: cloudCfg,
+          gameId: game.id,
+          gameTitle: game.title,
+          localSavePath: localSavePath ?? null,
+        });
+        setCloudStatus(res);
+      } catch {
+        setCloudStatus(null);
+      } finally {
+        setCloudBusy(null);
+      }
+    },
+    [cloudCfg, game.id, game.title]
+  );
+
+  useEffect(() => {
+    void refreshCloudStatus(primaryLocalSave?.path ?? game.savePath ?? null);
+  }, [refreshCloudStatus, primaryLocalSave?.path, game.savePath]);
+
+  const handleCloudUpload = async () => {
+    if (!isTauri() || !cloudCfg?.enabled || !primaryLocalSave) return;
+    setCloudBusy("upload");
+    setFeedback(null);
+    try {
+      const res = await nativeCloudUploadGameSave({
+        config: cloudCfg,
+        gameId: game.id,
+        gameTitle: game.title,
+        localSavePath: primaryLocalSave.path,
+        sourceLabel: primaryLocalSave.label,
+        force: false,
+      });
+      if (res.skipped) {
+        setFeedback({ tone: "success", text: t("saves.cloud.skipped") });
+      } else {
+        setFeedback({
+          tone: "success",
+          text: t("saves.cloud.uploaded", {
+            size: formatBytes(res.snapshot?.zipBytes ?? 0, locale),
+          }),
+        });
+      }
+      await refreshCloudStatus(primaryLocalSave.path);
+    } catch (err) {
+      setFeedback({ tone: "danger", text: String(err) });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
+
+  const handleCloudRestore = async (snap: CloudSnapshotMeta) => {
+    if (!isTauri() || !cloudCfg?.enabled) return;
+    const targetDir = primaryLocalSave?.path ?? game.savePath ?? locations[0]?.path;
+    if (!targetDir) {
+      setFeedback({ tone: "danger", text: t("saves.cloud.noTargetDir") });
+      return;
+    }
+    setCloudBusy("restore");
+    setCloudHistoryOpen(false);
+    setFeedback(null);
+    try {
+      const res = await nativeCloudRestoreGameSave({
+        config: cloudCfg,
+        gameId: game.id,
+        gameTitle: game.title,
+        snapshotId: snap.id,
+        targetDir,
+      });
+      setFeedback({
+        tone: "success",
+        text: t("saves.restoreDone", {
+          count: res.fileCount,
+          size: formatBytes(res.totalBytes, locale),
+        }),
+      });
+      await detect();
+      await refreshCloudStatus(targetDir);
+    } catch (err) {
+      setFeedback({ tone: "danger", text: String(err) });
+    } finally {
+      setCloudBusy(null);
+    }
+  };
+
+  const handleCloudDeleteSnapshot = async (snapId: string) => {
+    if (!isTauri() || !cloudCfg?.enabled) return;
+    setDeletingSnapId(snapId);
+    try {
+      await nativeCloudDeleteSnapshot({
+        config: cloudCfg,
+        gameId: game.id,
+        gameTitle: game.title,
+        snapshotId: snapId,
+      });
+      await refreshCloudStatus(primaryLocalSave?.path ?? null);
+    } catch (err) {
+      setFeedback({ tone: "danger", text: String(err) });
+    } finally {
+      setDeletingSnapId(null);
+    }
+  };
+
+  const cloudBadge = (): { tone: "success" | "warning" | "primary" | "danger" | "default"; label: string } => {
+    switch (cloudStatus?.state) {
+      case "synced":
+        return { tone: "success", label: t("saves.cloud.synced") };
+      case "local_newer":
+        return { tone: "warning", label: t("saves.cloud.localNewer") };
+      case "cloud_newer":
+        return { tone: "primary", label: t("saves.cloud.cloudNewer") };
+      case "conflict":
+        return { tone: "danger", label: t("saves.cloud.conflict") };
+      default:
+        return { tone: "default", label: t("saves.cloud.neverSynced") };
+    }
+  };
 
   const detect = useCallback(async () => {
     if (!isTauri()) {
@@ -232,6 +400,7 @@ export function GameSavesCard({ game, accentIconClass }: GameSavesCardProps) {
         }),
       });
       await detect();
+      await refreshCloudStatus(target.path);
     } catch (err) {
       setFeedback({ tone: "danger", text: String(err) });
     } finally {
@@ -286,6 +455,64 @@ export function GameSavesCard({ game, accentIconClass }: GameSavesCardProps) {
               </Button>
             </div>
           </div>
+
+          {cloudCfg?.enabled && cloudCfg.remoteName && (
+            <div className="surface-subcard rounded-xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <Cloud weight="fill" size="1.15em" className={accentIconClass} />
+                <StatusBadge size="sm" tone={cloudBadge().tone}>
+                  {cloudBadge().label}
+                </StatusBadge>
+                {cloudStatus?.latestSnapshot && (
+                  <span className="text-[11px] text-default-500 truncate">
+                    {formatRelativeDate(cloudStatus.latestSnapshot.createdAt, locale)}
+                    {" · "}
+                    {cloudStatus.latestSnapshot.deviceName}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {cloudCfg.syncMode !== "all" && (
+                  <Switch
+                    size="sm"
+                    isSelected={isGameIncludedInCloud}
+                    onValueChange={handleToggleGameCloudInclude}
+                    aria-label={t("saves.cloud.autoSyncToggle")}
+                  >
+                    <span className="text-[11px] text-default-500">
+                      {t("saves.cloud.autoSyncToggle")}
+                    </span>
+                  </Switch>
+                )}
+                <Button
+                  size="sm"
+                  variant="flat"
+                  color="primary"
+                  className="text-xs font-medium"
+                  isLoading={cloudBusy === "upload"}
+                  isDisabled={!primaryLocalSave || cloudBusy === "restore"}
+                  startContent={
+                    cloudBusy !== "upload" ? <CloudArrowUp weight="bold" size="1em" /> : undefined
+                  }
+                  onPress={() => void handleCloudUpload()}
+                >
+                  {t("saves.cloud.upload")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="flat"
+                  className="text-xs font-medium"
+                  isDisabled={(cloudStatus?.snapshots.length ?? 0) === 0 || cloudBusy === "restore"}
+                  startContent={<ClockCounterClockwise weight="bold" size="1em" />}
+                  onPress={() => setCloudHistoryOpen(true)}
+                >
+                  {t("saves.cloud.versions", {
+                    count: cloudStatus?.snapshots.length ?? 0,
+                  })}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {loading && locations.length === 0 ? (
             <div className="surface-subcard rounded-xl p-4 flex items-center justify-center gap-2 text-default-500">
@@ -454,6 +681,91 @@ export function GameSavesCard({ game, accentIconClass }: GameSavesCardProps) {
                   onPress={() => void handleConfirmRestore()}
                 >
                   {t("saves.restoreChooseZip")}
+                </Button>
+              </ModalFooter>
+            </>
+          )}
+        </ModalContent>
+      </Modal>
+
+      <Modal
+        isOpen={cloudHistoryOpen}
+        onOpenChange={setCloudHistoryOpen}
+        size="lg"
+        placement="center"
+        backdrop="blur"
+        scrollBehavior="inside"
+        classNames={{
+          base: "surface-card text-foreground",
+          header: "border-b border-divider",
+          footer: "border-t border-divider",
+          closeButton:
+            "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
+        }}
+      >
+        <ModalContent>
+          {(onClose) => (
+            <>
+              <ModalHeader className="text-sm font-semibold flex items-center gap-2">
+                <Cloud weight="fill" size="1.15em" className={accentIconClass} />
+                {t("saves.cloud.historyTitle")}
+              </ModalHeader>
+              <ModalBody className="py-4 space-y-2.5 text-xs">
+                <p className="text-[11px] text-default-500">
+                  {t("saves.cloud.historyDesc")}
+                </p>
+                <div className="space-y-2">
+                  {(cloudStatus?.snapshots ?? []).map((snap) => (
+                    <div
+                      key={snap.id}
+                      className="surface-subcard rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-xs">
+                            {formatRelativeDate(snap.createdAt, locale)}
+                          </span>
+                          <StatusBadge size="sm" tone="default" icon={<Desktop size="0.9em" />}>
+                            {snap.deviceName}
+                          </StatusBadge>
+                        </div>
+                        <div className="text-[11px] text-default-500 font-mono">
+                          {new Date(snap.createdAt).toLocaleString(locale)} ·{" "}
+                          {snap.fileCount === 1
+                            ? t("saves.fileSingular")
+                            : t("saves.filesCount", { count: snap.fileCount })}{" "}
+                          · {formatBytes(snap.zipBytes, locale)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          size="sm"
+                          color="primary"
+                          variant="flat"
+                          startContent={<CloudArrowDown weight="bold" size="1em" />}
+                          onPress={() => void handleCloudRestore(snap)}
+                        >
+                          {t("saves.restore")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          isIconOnly
+                          variant="light"
+                          color="danger"
+                          isLoading={deletingSnapId === snap.id}
+                          aria-label={t("common.delete")}
+                          onPress={() => void handleCloudDeleteSnapshot(snap.id)}
+                        >
+                          {deletingSnapId !== snap.id && <Trash size="1em" />}
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </ModalBody>
+              <ModalFooter>
+                <Button size="sm" variant="flat" onPress={onClose}>
+                  {t("common.close")}
                 </Button>
               </ModalFooter>
             </>

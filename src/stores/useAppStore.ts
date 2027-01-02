@@ -34,6 +34,8 @@ import {
   dbSaveSettings,
   dbUpsertGame,
   isTauri,
+  nativeCloudUploadGameSave,
+  nativeDetectGameSaves,
   nativeDownloadCancel,
   nativeDownloadStart,
   nativeDownloadTogglePause,
@@ -178,6 +180,18 @@ export const useAppStore = create<AppState>((set, get) => ({
             fpsOverlay: {
               ...INITIAL_SETTINGS.fpsOverlay,
               ...(boot.settings.fpsOverlay ?? {}),
+            },
+            cloudSaves: {
+              enabled: false,
+              remoteName: "gmcl_cloud",
+              rootFolder: "GmclSaves",
+              useSystemRcloneConfig: false,
+              autoBackupOnExit: true,
+              maxSnapshotsPerGame: 5,
+              deviceName: "",
+              syncMode: "selected",
+              selectedGameIds: [],
+              ...(boot.settings.cloudSaves ?? {}),
             },
           }
         : get().settings;
@@ -345,6 +359,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   clearLaunchError: () => set({ launchError: null }),
 
   applyGameStopped: (payload) => {
+    const prevState = get();
+    const stoppedGame = prevState.games.find((g) => g.id === payload.gameId);
+    const cloudCfg = prevState.settings.cloudSaves;
+
     set((state) => ({
       runningGameId: state.runningGameId === payload.gameId ? null : state.runningGameId,
       games: state.games.map((g) =>
@@ -359,6 +377,50 @@ export const useAppStore = create<AppState>((set, get) => ({
           : g
       ),
     }));
+
+    // Auto-backup Cloud Save non bloquant à la fermeture du jeu (uniquement si le jeu est sélectionné)
+    const isSelectedForCloud =
+      cloudCfg?.syncMode === "all" ||
+      (cloudCfg?.selectedGameIds ?? []).includes(payload.gameId);
+
+    if (
+      isTauri() &&
+      stoppedGame &&
+      cloudCfg?.enabled &&
+      cloudCfg.autoBackupOnExit &&
+      cloudCfg.remoteName &&
+      isSelectedForCloud
+    ) {
+      void (async () => {
+        try {
+          let targetPath = stoppedGame.savePath;
+          let sourceLabel = "Dossier personnalisé";
+          if (!targetPath) {
+            const detected = await nativeDetectGameSaves({
+              title: stoppedGame.title,
+              steamAppId: stoppedGame.steamAppId,
+              developer: stoppedGame.developer,
+              installPath: stoppedGame.installPath,
+              customSavePath: stoppedGame.savePath,
+            });
+            const best = detected.find((d) => d.exists && d.fileCount > 0);
+            if (!best) return;
+            targetPath = best.path;
+            sourceLabel = best.label;
+          }
+          await nativeCloudUploadGameSave({
+            config: cloudCfg,
+            gameId: stoppedGame.id,
+            gameTitle: stoppedGame.title,
+            localSavePath: targetPath,
+            sourceLabel,
+            force: false,
+          });
+        } catch {
+          // Échec silencieux (journalisé côté Rust)
+        }
+      })();
+    }
   },
 
   importScannedGames: (detected) => {

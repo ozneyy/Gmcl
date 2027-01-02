@@ -3,7 +3,14 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import type {
+  CloudConnectionTestResult,
+  CloudCredentialsConnectRequest,
+  CloudSavesSettings,
+  CloudSyncStatus,
+  CloudUploadResult,
   DetectedSaveLocation,
+  RcloneInstallProgress,
+  RcloneStatus,
   SaveBackupResult,
   SaveRestoreResult,
 } from "@/types/gmcl";
@@ -620,5 +627,128 @@ export async function nativeRestoreSaveZip(
   return invoke<SaveRestoreResult>("saves_restore_zip", {
     zipPath,
     targetDir,
+  });
+}
+
+// =============================================================================
+// Cloud Saves via Rclone
+// =============================================================================
+
+export async function nativeCloudGetDeviceName(): Promise<string> {
+  if (!isTauri()) return "PC-Demo";
+  return invoke<string>("cloud_get_device_name");
+}
+
+export async function nativeCloudRcloneStatus(
+  useSystemConfig = false
+): Promise<RcloneStatus> {
+  return invoke<RcloneStatus>("cloud_rclone_status", { useSystemConfig });
+}
+
+export async function nativeCloudInstallRclone(): Promise<RcloneStatus> {
+  return invoke<RcloneStatus>("cloud_install_rclone");
+}
+
+export async function listenRcloneInstallProgress(
+  handler: (progress: RcloneInstallProgress) => void
+): Promise<UnlistenFn> {
+  return listen<RcloneInstallProgress>("gmcl://rclone-install-progress", (ev) =>
+    handler(ev.payload)
+  );
+}
+
+export async function nativeCloudCancelOAuth(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("cloud_cancel_oauth");
+}
+
+export async function nativeCloudConnectOAuth(
+  provider: string,
+  remoteName?: string
+): Promise<CloudConnectionTestResult> {
+  return invoke<CloudConnectionTestResult>("cloud_connect_oauth", {
+    provider,
+    remoteName: remoteName ?? null,
+  });
+}
+
+export async function nativeCloudConnectCredentials(
+  req: CloudCredentialsConnectRequest
+): Promise<CloudConnectionTestResult> {
+  return invoke<CloudConnectionTestResult>("cloud_connect_credentials", { req });
+}
+
+export async function nativeCloudDisconnectRemote(
+  remoteName: string,
+  useSystemConfig: boolean
+): Promise<void> {
+  await invoke("cloud_disconnect_remote", { remoteName, useSystemConfig });
+}
+
+export async function nativeCloudTestConnection(
+  config: CloudSavesSettings
+): Promise<CloudConnectionTestResult> {
+  return invoke<CloudConnectionTestResult>("cloud_test_connection", { config });
+}
+
+export async function nativeCloudGetGameStatus(params: {
+  config: CloudSavesSettings;
+  gameId: string;
+  gameTitle: string;
+  localSavePath?: string | null;
+}): Promise<CloudSyncStatus> {
+  return invoke<CloudSyncStatus>("cloud_get_game_status", {
+    config: params.config,
+    gameId: params.gameId,
+    gameTitle: params.gameTitle,
+    localSavePath: params.localSavePath ?? null,
+  });
+}
+
+export async function nativeCloudUploadGameSave(params: {
+  config: CloudSavesSettings;
+  gameId: string;
+  gameTitle: string;
+  localSavePath: string;
+  sourceLabel: string;
+  force: boolean;
+}): Promise<CloudUploadResult> {
+  return invoke<CloudUploadResult>("cloud_upload_game_save", {
+    config: params.config,
+    gameId: params.gameId,
+    gameTitle: params.gameTitle,
+    localSavePath: params.localSavePath,
+    sourceLabel: params.sourceLabel,
+    force: params.force,
+  });
+}
+
+export async function nativeCloudRestoreGameSave(params: {
+  config: CloudSavesSettings;
+  gameId: string;
+  gameTitle: string;
+  snapshotId: string;
+  targetDir: string;
+}): Promise<SaveRestoreResult> {
+  return invoke<SaveRestoreResult>("cloud_restore_game_save", {
+    config: params.config,
+    gameId: params.gameId,
+    gameTitle: params.gameTitle,
+    snapshotId: params.snapshotId,
+    targetDir: params.targetDir,
+  });
+}
+
+export async function nativeCloudDeleteSnapshot(params: {
+  config: CloudSavesSettings;
+  gameId: string;
+  gameTitle: string;
+  snapshotId: string;
+}): Promise<void> {
+  await invoke("cloud_delete_snapshot", {
+    config: params.config,
+    gameId: params.gameId,
+    gameTitle: params.gameTitle,
+    snapshotId: params.snapshotId,
   });
 }

@@ -13,6 +13,7 @@ import {
   Tabs,
 } from "@heroui/react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { CloudSavesSettingsCard } from "@/components/settings/CloudSavesSettingsCard";
 import { LogsCard } from "@/components/settings/LogsCard";
 import {
   ArrowCircleUp,
@@ -401,6 +402,11 @@ export function SettingsPage() {
               </div>
             </CardBody>
           </Card>
+        </Tab>
+
+        {/* Onglet Cloud Saves */}
+        <Tab key="cloud" title={t("settings.tab.cloud")}>
+          <CloudSavesSettingsCard accentIconClass={accentIconClass} />
         </Tab>
 
         {/* Onglet Apparence */}

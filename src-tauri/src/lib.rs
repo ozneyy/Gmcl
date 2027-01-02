@@ -1,5 +1,6 @@
 #[macro_use]
 mod logger;
+mod cloud_saves;
 mod db;
 mod debrid;
 mod downloads;
@@ -14,6 +15,12 @@ mod scanner;
 mod secrets;
 mod sgdb;
 
+use cloud_saves::{
+    cloud_cancel_oauth, cloud_connect_credentials, cloud_connect_oauth, cloud_delete_snapshot,
+    cloud_disconnect_remote, cloud_get_device_name, cloud_get_game_status, cloud_install_rclone,
+    cloud_rclone_status, cloud_restore_game_save, cloud_test_connection, cloud_upload_game_save,
+    CloudRcloneState,
+};
 use db::{
     db_delete_game, db_load_bootstrap, db_save_debrid_account, db_save_downloads, db_save_settings,
     db_upsert_game, DbState,
@@ -234,6 +241,7 @@ pub fn run() {
         .manage(fps_state)
         .manage(LauncherState::default())
         .manage(DownloadManagerState::default())
+        .manage(CloudRcloneState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
@@ -372,7 +380,19 @@ pub fn run() {
             saves_open_folder,
             saves_refresh_manifest,
             saves_backup_zip,
-            saves_restore_zip
+            saves_restore_zip,
+            cloud_get_device_name,
+            cloud_rclone_status,
+            cloud_install_rclone,
+            cloud_cancel_oauth,
+            cloud_connect_oauth,
+            cloud_connect_credentials,
+            cloud_disconnect_remote,
+            cloud_test_connection,
+            cloud_get_game_status,
+            cloud_upload_game_save,
+            cloud_restore_game_save,
+            cloud_delete_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gmcl Tauri application");

@@ -545,7 +545,7 @@ fn is_generic_system_root(p: &Path) -> bool {
         || trimmed.len() <= 3
 }
 
-fn inspect_path_stats(path: &Path) -> (bool, u64, u64, Option<i64>) {
+pub(crate) fn inspect_path_stats(path: &Path) -> (bool, u64, u64, Option<i64>) {
     if !path.exists() {
         return (false, 0, 0, None);
     }
@@ -989,7 +989,7 @@ pub fn saves_open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
-fn create_zip_from_path(source: &Path, dest_zip: &Path) -> Result<(u64, u64), String> {
+pub(crate) fn create_zip_from_path(source: &Path, dest_zip: &Path) -> Result<(u64, u64), String> {
     if !source.exists() {
         return Err(format!("Source introuvable : {}", source.display()));
     }
@@ -1073,69 +1073,129 @@ pub async fn saves_backup_zip(
     .map_err(|e| format!("Erreur backup ZIP: {e}"))?
 }
 
+pub(crate) fn compute_dir_content_hash(source: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+
+    if !source.exists() {
+        return Err(format!("Source introuvable : {}", source.display()));
+    }
+
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    if source.is_file() {
+        let name = source
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("save.dat")
+            .to_string();
+        files.push((name, source.to_path_buf()));
+    } else {
+        for entry in WalkDir::new(source).into_iter().flatten() {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let p = entry.path();
+            let Ok(rel) = p.strip_prefix(source) else {
+                continue;
+            };
+            let rel_norm = rel.to_string_lossy().replace('\\', "/");
+            files.push((rel_norm, p.to_path_buf()));
+        }
+    }
+
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+
+    for (rel_norm, full_path) in files {
+        hasher.update(rel_norm.as_bytes());
+        hasher.update([0u8]);
+        let mut f = File::open(&full_path)
+            .map_err(|e| format!("Erreur lecture fichier pour hash ({}): {e}", rel_norm))?;
+        loop {
+            let n = f
+                .read(&mut buf)
+                .map_err(|e| format!("Erreur lecture flux ({}): {e}", rel_norm))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        hasher.update([0xffu8]);
+    }
+
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+pub(crate) fn restore_zip_to_dir(src_zip: &Path, dst: &Path) -> Result<SaveRestoreResult, String> {
+    if !src_zip.is_file() {
+        return Err(format!("Archive ZIP introuvable : {}", src_zip.display()));
+    }
+
+    // Sauvegarde de sécurité avant écrasement si le dossier cible contient déjà des fichiers
+    let safety_backup_path = if dst.exists() && inspect_path_stats(dst).1 > 0 {
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+        let backup_file = pre_restore_backup_dir().join(format!("pre-restore-{stamp}.zip"));
+        if create_zip_from_path(dst, &backup_file).is_ok() {
+            Some(backup_file.to_string_lossy().to_string())
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let extract_dir = if dst.is_file() {
+        dst.parent().unwrap_or(dst)
+    } else {
+        dst
+    };
+    fs::create_dir_all(extract_dir)
+        .map_err(|e| format!("Impossible de créer le dossier cible: {e}"))?;
+
+    let file = File::open(src_zip).map_err(|e| format!("Erreur ouverture ZIP: {e}"))?;
+    let mut archive = ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide: {e}"))?;
+
+    let mut file_count: u64 = 0;
+    let mut total_bytes: u64 = 0;
+
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue; // Protection Zip Slip
+        };
+        let out_path = extract_dir.join(enclosed);
+
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut out_file = File::create(&out_path).map_err(|e| e.to_string())?;
+            let written = io::copy(&mut entry, &mut out_file).map_err(|e| e.to_string())?;
+            file_count += 1;
+            total_bytes = total_bytes.saturating_add(written);
+        }
+    }
+
+    Ok(SaveRestoreResult {
+        target_dir: dst.to_string_lossy().to_string(),
+        file_count,
+        total_bytes,
+        safety_backup_path,
+    })
+}
+
 #[tauri::command]
 pub async fn saves_restore_zip(
     zip_path: String,
     target_dir: String,
 ) -> Result<SaveRestoreResult, String> {
-    tokio::task::spawn_blocking(move || {
-        let src_zip = Path::new(&zip_path);
-        let dst = Path::new(&target_dir);
-        if !src_zip.is_file() {
-            return Err(format!("Archive ZIP introuvable : {zip_path}"));
-        }
-
-        // Sauvegarde de sécurité avant écrasement si le dossier cible contient déjà des fichiers
-        let safety_backup_path = if dst.exists() && inspect_path_stats(dst).1 > 0 {
-            let stamp = Utc::now().format("%Y%m%d-%H%M%S");
-            let backup_file = pre_restore_backup_dir().join(format!("pre-restore-{stamp}.zip"));
-            if create_zip_from_path(dst, &backup_file).is_ok() {
-                Some(backup_file.to_string_lossy().to_string())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        fs::create_dir_all(dst)
-            .map_err(|e| format!("Impossible de créer le dossier cible: {e}"))?;
-
-        let file = File::open(src_zip).map_err(|e| format!("Erreur ouverture ZIP: {e}"))?;
-        let mut archive = ZipArchive::new(file).map_err(|e| format!("Archive ZIP invalide: {e}"))?;
-
-        let mut file_count: u64 = 0;
-        let mut total_bytes: u64 = 0;
-
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-            let Some(enclosed) = entry.enclosed_name() else {
-                continue; // Protection Zip Slip
-            };
-            let out_path = dst.join(enclosed);
-
-            if entry.is_dir() {
-                fs::create_dir_all(&out_path).map_err(|e| e.to_string())?;
-            } else {
-                if let Some(parent) = out_path.parent() {
-                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                let mut out_file = File::create(&out_path).map_err(|e| e.to_string())?;
-                let written = io::copy(&mut entry, &mut out_file).map_err(|e| e.to_string())?;
-                file_count += 1;
-                total_bytes = total_bytes.saturating_add(written);
-            }
-        }
-
-        Ok(SaveRestoreResult {
-            target_dir,
-            file_count,
-            total_bytes,
-            safety_backup_path,
-        })
-    })
-    .await
-    .map_err(|e| format!("Erreur restauration ZIP: {e}"))?
+    tokio::task::spawn_blocking(move || restore_zip_to_dir(Path::new(&zip_path), Path::new(&target_dir)))
+        .await
+        .map_err(|e| format!("Erreur restauration ZIP: {e}"))?
 }
 
 // =============================================================================

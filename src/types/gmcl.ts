@@ -262,4 +262,119 @@ export interface EngineSettings {
   fpsOverlay: FpsOverlaySettings;
   sgdbProxyUrl?: string;
   sgdbPreferAnimated?: boolean;
+  cloudSaves?: CloudSavesSettings;
+}
+
+export type CloudProviderId =
+  | "drive"
+  | "onedrive"
+  | "dropbox"
+  | "pcloud"
+  | "box"
+  | "mega"
+  | "webdav"
+  | "s3";
+
+export type CloudSyncMode = "selected" | "all";
+
+export interface CloudSavesSettings {
+  enabled: boolean;
+  remoteName: string;
+  providerType?: string;
+  rootFolder: string;
+  useSystemRcloneConfig: boolean;
+  autoBackupOnExit: boolean;
+  maxSnapshotsPerGame: number;
+  deviceName: string;
+  syncMode: CloudSyncMode;
+  selectedGameIds: string[];
+}
+
+export interface CloudRemoteSummary {
+  name: string;
+  providerType: string;
+}
+
+export interface RcloneStatus {
+  installed: boolean;
+  path?: string | null;
+  version?: string | null;
+  configPath: string;
+  remotes: CloudRemoteSummary[];
+}
+
+export interface RcloneInstallProgress {
+  downloaded: number;
+  total?: number | null;
+  percent: number;
+  stage: string;
+}
+
+export interface CloudQuotaInfo {
+  total?: number | null;
+  used?: number | null;
+  free?: number | null;
+  trashed?: number | null;
+}
+
+export interface CloudConnectionTestResult {
+  ok: boolean;
+  remoteName: string;
+  providerType: string;
+  quota?: CloudQuotaInfo | null;
+  message: string;
+}
+
+export interface CloudCredentialsConnectRequest {
+  remoteName: string;
+  provider: "mega" | "webdav" | "s3";
+  webdavUrl?: string;
+  webdavVendor?: string;
+  webdavUser?: string;
+  webdavPass?: string;
+  megaUser?: string;
+  megaPass?: string;
+  s3Provider?: string;
+  s3Endpoint?: string;
+  s3AccessKeyId?: string;
+  s3SecretAccessKey?: string;
+  s3Region?: string;
+}
+
+export interface CloudSnapshotMeta {
+  id: string;
+  filename: string;
+  gameId: string;
+  gameTitle: string;
+  createdAt: string;
+  createdAtMs: number;
+  deviceName: string;
+  sha256: string;
+  zipBytes: number;
+  rawBytes: number;
+  fileCount: number;
+  sourceLabel: string;
+}
+
+export type CloudSyncState =
+  | "synced"
+  | "local_newer"
+  | "cloud_newer"
+  | "conflict"
+  | "never_synced"
+  | "unconfigured";
+
+export interface CloudSyncStatus {
+  state: CloudSyncState;
+  localHash?: string | null;
+  localModifiedMs?: number | null;
+  latestSnapshot?: CloudSnapshotMeta | null;
+  snapshots: CloudSnapshotMeta[];
+}
+
+export interface CloudUploadResult {
+  skipped: boolean;
+  snapshot?: CloudSnapshotMeta | null;
+  totalSnapshots: number;
+  prunedCount: number;
 }

@@ -38,4 +38,4 @@ Le bundle Windows (installateur NSIS) est généré dans `src-tauri/target/relea
 
 ## Version
 
-`1.1.1`
+`1.1.2`

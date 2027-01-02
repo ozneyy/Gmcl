@@ -83,6 +83,7 @@ interface AppState {
     game: Game,
     payload: { installPath: string; exePath?: string }
   ) => void;
+  setGameSavePath: (gameId: string, savePath?: string) => void;
   updateGameArtwork: (
     gameId: string,
     artwork: {
@@ -579,6 +580,28 @@ export const useAppStore = create<AppState>((set, get) => ({
           ...state.catalogCache,
           [game.id]: updated,
         },
+      };
+    });
+    if (persisted) void dbUpsertGame(persisted);
+  },
+
+  setGameSavePath: (gameId, savePath) => {
+    let persisted: Game | undefined;
+    const clean = savePath?.trim() || undefined;
+    set((state) => {
+      const updatedGames = state.games.map((g) => {
+        if (g.id !== gameId) return g;
+        const next = { ...g, savePath: clean };
+        persisted = next;
+        return next;
+      });
+      const cached = state.catalogCache[gameId];
+      const nextCache = cached
+        ? { ...state.catalogCache, [gameId]: { ...cached, savePath: clean } }
+        : state.catalogCache;
+      return {
+        games: updatedGames,
+        catalogCache: nextCache,
       };
     });
     if (persisted) void dbUpsertGame(persisted);

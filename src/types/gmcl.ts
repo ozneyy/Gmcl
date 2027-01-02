@@ -101,12 +101,37 @@ export interface Game {
   storeUrl?: string;
   installPath?: string;
   exePath?: string;
+  savePath?: string;
   launchUri?: string;
   diskSizeBytes?: number;
   playtimeMinutes: number;
   lastPlayed?: string;
   weeklyActivity: ActivityPoint[];
   releases: GameRelease[];
+}
+
+export interface DetectedSaveLocation {
+  path: string;
+  source: "custom" | "pcgamingwiki" | "emulator" | "steam" | "heuristic";
+  label: string;
+  confidence: "exact" | "high" | "medium";
+  exists: boolean;
+  fileCount: number;
+  totalBytes: number;
+  lastModifiedMs?: number | null;
+}
+
+export interface SaveBackupResult {
+  zipPath: string;
+  fileCount: number;
+  totalBytes: number;
+}
+
+export interface SaveRestoreResult {
+  targetDir: string;
+  fileCount: number;
+  totalBytes: number;
+  safetyBackupPath?: string | null;
 }
 
 export type DownloadStatus =

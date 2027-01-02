@@ -483,6 +483,7 @@ fn scan_subdirs_as_source(
     detected
 }
 
+#[cfg(test)]
 pub fn scan_directory_sync(root: &Path) -> Result<Vec<DetectedGame>, String> {
     scan_directory_with_progress(root, None)
 }

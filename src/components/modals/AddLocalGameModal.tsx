@@ -705,8 +705,9 @@ export function AddLocalGameModal() {
       scrollBehavior="inside"
       classNames={{
         base: "surface-card text-foreground",
-        header: "border-b border-divider/60",
-        footer: "border-t border-divider/60",
+        header: "border-b border-divider",
+        footer: "border-t border-divider",
+        closeButton: "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
       }}
     >
       <ModalContent>

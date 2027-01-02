@@ -14,6 +14,16 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      - name: Verify required build secrets
+        shell: pwsh
+        env:
+          GMCL_SGDB_PROXY_URL: ${{ secrets.GMCL_SGDB_PROXY_URL }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GMCL_SGDB_PROXY_URL)) {
+            Write-Error "Missing required repository secret: GMCL_SGDB_PROXY_URL"
+            exit 1
+          }
+
       - name: Checkout repository
         uses: actions/checkout@v4
 

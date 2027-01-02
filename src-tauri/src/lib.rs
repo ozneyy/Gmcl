@@ -9,6 +9,7 @@ mod gofile;
 mod icons;
 mod launcher;
 mod network;
+mod saves;
 mod scanner;
 mod secrets;
 mod sgdb;
@@ -26,6 +27,10 @@ use fps_monitor::{
 use launcher::{launch_game, stop_game, uninstall_game, LauncherState};
 use logger::{log_clear, log_get_info, log_open_folder, log_read_recent, log_write};
 use network::{net_fetch_source_json, net_fetch_steam_store, net_fetch_steamspy, NetworkState};
+use saves::{
+    saves_backup_zip, saves_detect_for_game, saves_open_folder, saves_refresh_manifest,
+    saves_restore_zip,
+};
 use scanner::{scan_games_folder, scan_launcher_games};
 use sgdb::{
     sgdb_get_artwork, sgdb_get_game_by_steam_id, sgdb_get_status, sgdb_save_api_key,
@@ -362,7 +367,12 @@ pub fn run() {
             log_get_info,
             log_read_recent,
             log_clear,
-            log_open_folder
+            log_open_folder,
+            saves_detect_for_game,
+            saves_open_folder,
+            saves_refresh_manifest,
+            saves_backup_zip,
+            saves_restore_zip
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gmcl Tauri application");

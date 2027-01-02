@@ -62,11 +62,13 @@ export function UpdateModal() {
       isDismissable={status !== "installing"}
       hideCloseButton={status === "installing"}
       size="md"
+      placement="center"
       backdrop="blur"
       classNames={{
-        base: "bg-content1 border border-divider/70",
-        header: "border-b border-divider/60 pb-3",
-        footer: "border-t border-divider/60 pt-3",
+        base: "surface-card text-foreground",
+        header: "border-b border-divider pb-3",
+        footer: "border-t border-divider pt-3",
+        closeButton: "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
       }}
     >
       <ModalContent>

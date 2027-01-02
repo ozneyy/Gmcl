@@ -88,7 +88,7 @@ function FilterDropdown({
       offset={6}
       classNames={{
         content:
-          "p-0 w-[236px] surface-card border border-divider/80 rounded-xl overflow-hidden shadow-lg",
+          "p-0 w-[236px] surface-card overflow-hidden",
       }}
     >
       <PopoverTrigger>
@@ -112,7 +112,7 @@ function FilterDropdown({
       </PopoverTrigger>
       <PopoverContent>
         <div className="w-full">
-          <div className="flex items-center gap-2 px-3 py-2 border-b border-divider/60">
+          <div className="flex items-center gap-2 px-3 py-2 border-b border-divider">
             <MagnifyingGlass
               weight="bold"
               size="0.9em"

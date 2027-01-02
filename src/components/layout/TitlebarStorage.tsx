@@ -276,7 +276,7 @@ export function TitlebarStorage() {
 
               {/* Top 3 des jeux les plus lourds */}
               {topGames.length > 0 && (
-                <div className="space-y-1.5 pt-1 border-t border-divider/50">
+                <div className="space-y-1.5 pt-1 border-t border-divider">
                   <div className="flex items-center justify-between text-[10px] text-default-500 font-medium">
                     <span>{t("titlebar.storageTopGames")}</span>
                     {stats.hasDisk && (
@@ -335,7 +335,7 @@ export function TitlebarStorage() {
                   setOpen(false);
                   navigate("library");
                 }}
-                className="group w-full pt-2 border-t border-divider/50 flex items-center justify-between text-[11px] font-medium text-default-500 hover:text-foreground active:scale-[0.98] transition-all"
+                className="group w-full pt-2 border-t border-divider flex items-center justify-between text-[11px] font-medium text-default-500 hover:text-foreground active:scale-[0.98] transition-all"
               >
                 <span>{t("titlebar.storageOpenLibrary")}</span>
                 <ArrowRight

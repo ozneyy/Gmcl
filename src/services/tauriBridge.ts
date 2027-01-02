@@ -1,7 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import type {
+  DetectedSaveLocation,
+  SaveBackupResult,
+  SaveRestoreResult,
+} from "@/types/gmcl";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 export function isTauri(): boolean {
@@ -65,6 +70,27 @@ export async function pickDirectory(defaultPath?: string): Promise<string | null
     multiple: false,
     directory: true,
     defaultPath,
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function pickSaveZipDestination(
+  defaultFileName: string
+): Promise<string | null> {
+  if (!isTauri()) return null;
+  const selected = await saveDialog({
+    defaultPath: defaultFileName,
+    filters: [{ name: "Archive ZIP", extensions: ["zip"] }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function pickZipFile(): Promise<string | null> {
+  if (!isTauri()) return null;
+  const selected = await openDialog({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Archive ZIP", extensions: ["zip"] }],
   });
   return typeof selected === "string" ? selected : null;
 }
@@ -544,4 +570,55 @@ export async function logClear(): Promise<void> {
 export async function logOpenFolder(): Promise<void> {
   if (!isTauri()) return;
   await invoke("log_open_folder");
+}
+
+// =============================================================================
+// Détection automatique & sauvegarde/restauration ZIP des saves de jeu
+// =============================================================================
+
+export async function nativeDetectGameSaves(params: {
+  title: string;
+  steamAppId?: number;
+  developer?: string;
+  installPath?: string;
+  customSavePath?: string;
+}): Promise<DetectedSaveLocation[]> {
+  if (!isTauri()) return [];
+  return invoke<DetectedSaveLocation[]>("saves_detect_for_game", {
+    title: params.title,
+    steamAppId: params.steamAppId && params.steamAppId > 0 ? params.steamAppId : null,
+    developer: params.developer ?? null,
+    installPath: params.installPath ?? null,
+    customSavePath: params.customSavePath ?? null,
+  });
+}
+
+export async function nativeOpenSaveFolder(path: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke("saves_open_folder", { path });
+}
+
+export async function nativeRefreshSavesManifest(): Promise<number> {
+  if (!isTauri()) return 0;
+  return invoke<number>("saves_refresh_manifest");
+}
+
+export async function nativeBackupSaveZip(
+  sourcePath: string,
+  destZipPath: string
+): Promise<SaveBackupResult> {
+  return invoke<SaveBackupResult>("saves_backup_zip", {
+    sourcePath,
+    destZipPath,
+  });
+}
+
+export async function nativeRestoreSaveZip(
+  zipPath: string,
+  targetDir: string
+): Promise<SaveRestoreResult> {
+  return invoke<SaveRestoreResult>("saves_restore_zip", {
+    zipPath,
+    targetDir,
+  });
 }

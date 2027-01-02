@@ -1004,7 +1004,7 @@ export async function resolveMetadataForTitle(
 }
 
 // Enrichissement lazy en français de la fiche d'un jeu (description, genres, studio, année)
-const detailsCache = new Map<number, Partial<Game>>();
+const detailsCache = new Map<string, Partial<Game>>();
 const resolvedCoverCache = new Map<number, string | null>();
 
 interface SteamAppDetailsResponse {
@@ -1073,12 +1073,14 @@ export async function fetchSteamGameDetails(
   signal?: AbortSignal
 ): Promise<Partial<Game> | null> {
   if (!appId) return null;
-  const cached = detailsCache.get(appId);
+  const lang = getSteamLang();
+  const cacheKey = `${appId}:${lang}`;
+  const cached = detailsCache.get(cacheKey);
   if (cached) return cached;
 
   try {
     const json = await fetchSteamStoreJson<SteamAppDetailsResponse>(
-      `appdetails?appids=${appId}&l=${getSteamLang()}`,
+      `appdetails?appids=${appId}&l=${lang}`,
       signal
     );
     if (!json) return null;
@@ -1125,7 +1127,7 @@ export async function fetchSteamGameDetails(
       screenshots,
       movies,
     };
-    detailsCache.set(appId, patch);
+    detailsCache.set(cacheKey, patch);
     return patch;
   } catch {
     return null;

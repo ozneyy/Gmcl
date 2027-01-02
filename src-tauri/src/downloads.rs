@@ -451,7 +451,6 @@ pub async fn download_cancel(
 struct ResolvedDdl {
     url: String,
     headers: Vec<(String, String)>,
-    filename_hint: Option<String>,
 }
 
 fn extract_between<'a>(haystack: &'a str, start: &str, end: &str) -> Option<&'a str> {
@@ -478,7 +477,6 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
                 ("Referer".to_string(), trimmed.to_string()),
                 ("User-Agent".to_string(), "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_string()),
             ],
-            filename_hint: None,
         });
     }
 
@@ -490,7 +488,6 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
             return Ok(ResolvedDdl {
                 url: format!("https://pixeldrain.com/api/file/{clean_id}?download"),
                 headers: vec![],
-                filename_hint: None,
             });
         }
     }
@@ -522,7 +519,6 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
             return Ok(ResolvedDdl {
                 url: final_url,
                 headers: vec![("Referer".to_string(), base.to_string())],
-                filename_hint: None,
             });
         }
     }
@@ -542,7 +538,6 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
             return Ok(ResolvedDdl {
                 url: format!("https://fuckingfast.co/dl/{dl_url}"),
                 headers: vec![("Referer".to_string(), trimmed.to_string())],
-                filename_hint: None,
             });
         }
     }
@@ -564,7 +559,6 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
                 return Ok(ResolvedDdl {
                     url: format!("https://download{href}"),
                     headers: vec![("Referer".to_string(), trimmed.to_string())],
-                    filename_hint: None,
                 });
             }
         }
@@ -580,19 +574,7 @@ async fn resolve_ddl_hoster(client: &reqwest::Client, raw_url: &str) -> Result<R
     Ok(ResolvedDdl {
         url: trimmed.to_string(),
         headers: default_headers,
-        filename_hint: None,
     })
-}
-
-fn parse_content_disposition_filename(header_val: &str) -> Option<String> {
-    if let Some(idx) = header_val.find("filename=") {
-        let raw = header_val[idx + 9..].split(';').next()?.trim();
-        let cleaned = raw.trim_matches('"').trim_matches('\'').trim();
-        if !cleaned.is_empty() {
-            return Some(sanitize_folder_name(cleaned));
-        }
-    }
-    None
 }
 
 async fn run_download_pipeline(
@@ -601,7 +583,7 @@ async fn run_download_pipeline(
     task_id: &str,
     req: StartDownloadRequest,
     dest_folder: PathBuf,
-    paused: Arc<AtomicBool>,
+    _paused: Arc<AtomicBool>,
     cancelled: Arc<AtomicBool>,
 ) -> Result<(), String> {
     tokio::fs::create_dir_all(&dest_folder)
@@ -632,7 +614,6 @@ async fn run_download_pipeline(
         ResolvedDdl {
             url: first.url,
             headers: vec![],
-            filename_hint: first.filename,
         }
     } else if req.uri.trim().to_ascii_lowercase().starts_with("magnet:") {
         // P2P via aria2c si disponible sur la machine
@@ -678,7 +659,6 @@ async fn run_download_pipeline(
             ResolvedDdl {
                 url: dl_url,
                 headers: vec![("Cookie".to_string(), format!("accountToken={token}"))],
-                filename_hint: None,
             }
         } else {
             resolve_ddl_hoster(&net.download_client, &req.uri).await?

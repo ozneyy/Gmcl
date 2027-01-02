@@ -343,6 +343,7 @@ export function GameMediaGallery({
   const [activeIndex, setActiveIndex] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const thumbRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const thumbStripRef = useRef<HTMLDivElement | null>(null);
 
   const allItems = useMemo<MediaItem[]>(() => {
     const movieItems: MediaItem[] = (movies ?? []).map((movie) => ({
@@ -382,11 +383,13 @@ export function GameMediaGallery({
   }, [activeIndex, items.length]);
 
   useEffect(() => {
+    const strip = thumbStripRef.current;
     const el = thumbRefs.current[activeIndex];
-    el?.scrollIntoView({
+    if (!strip || !el) return;
+    const targetLeft = el.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2;
+    strip.scrollTo({
+      left: Math.max(0, targetLeft),
       behavior: "smooth",
-      block: "nearest",
-      inline: "center",
     });
   }, [activeIndex, filter]);
 
@@ -592,7 +595,10 @@ export function GameMediaGallery({
 
           {/* Bande de miniatures */}
           {total > 1 && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <div
+              ref={thumbStripRef}
+              className="flex items-center gap-2 overflow-x-auto p-1"
+            >
               {items.map((item, idx) => {
                 const isActive = idx === activeIndex;
                 const thumbSrc =

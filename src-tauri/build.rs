@@ -17,8 +17,6 @@ fn main() {
                 if e.kind() != std::io::ErrorKind::PermissionDenied {
                     println!("cargo:warning=Impossible de copier {bin_name}: {e}");
                 }
-            } else {
-                println!("cargo:warning={bin_name} copié dans {}", dst.display());
             }
         } else {
             println!("cargo:warning={bin_name} introuvable dans binaries/");

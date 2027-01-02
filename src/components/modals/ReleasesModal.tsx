@@ -132,8 +132,9 @@ export function ReleasesModal() {
       size="2xl"
       classNames={{
         base: "surface-card text-foreground",
-        header: "border-b border-divider/60",
-        footer: "border-t border-divider/60",
+        header: "border-b border-divider",
+        footer: "border-t border-divider",
+        closeButton: "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
       }}
     >
       <ModalContent>
@@ -367,7 +368,7 @@ export function ReleasesModal() {
 
                         {/* Choix du protocole / miroir (Debrid / Torrent / DDL) si plusieurs options */}
                         {activeList.length > 1 && (
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-divider/40">
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-divider">
                             <span className="text-[10px] uppercase tracking-wider text-default-400 mr-1">
                               {t("releases.modeMirror")}
                             </span>

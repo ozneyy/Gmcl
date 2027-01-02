@@ -116,7 +116,7 @@ export function CommandPalette() {
         onClick={(e) => e.stopPropagation()}
       >
         <Command className="flex flex-col text-foreground">
-          <div className="flex items-center gap-2.5 px-4 h-12 border-b border-divider/70">
+          <div className="flex items-center gap-2.5 px-4 h-12 border-b border-divider">
             <MagnifyingGlass weight="fill" size="1.2em" className={accentIconClass} />
             <Command.Input
               autoFocus

@@ -196,20 +196,25 @@ export function ArtworkPickerModal({
       isOpen={isOpen}
       onClose={onClose}
       size="4xl"
+      placement="center"
+      backdrop="blur"
       scrollBehavior="inside"
       classNames={{
-        base: "bg-content1 border border-divider/60",
+        base: "surface-card text-foreground",
+        header: "border-b border-divider",
+        footer: "border-t border-divider",
+        closeButton: "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
       }}
     >
       <ModalContent>
-        <ModalHeader className="flex items-center gap-2 text-base">
+        <ModalHeader className="flex items-center gap-2 text-base font-semibold">
           <Images weight="fill" size="1.2em" className="accent-icon" />
           <span>
             {t("artwork.modalTitle")} — {game.title}
           </span>
         </ModalHeader>
 
-        <ModalBody className="space-y-4 pb-2">
+        <ModalBody className="py-4 space-y-4">
           {status?.mode === "unconfigured" ? (
             <div className="surface-subcard rounded-xl p-6 text-center space-y-3">
               <Images
@@ -342,14 +347,14 @@ export function ArtworkPickerModal({
                         key={asset.id}
                         type="button"
                         onClick={() => applyAsset(asset.url)}
-                        className={`group relative overflow-hidden rounded-xl border transition-all text-left ${
+                        className={`group relative overflow-hidden rounded-xl border transition-all text-left surface-subcard ${
                           isApplied
-                            ? "border-primary ring-2 ring-primary/40"
-                            : "border-divider/50 hover:border-primary/60"
+                            ? "!border-primary ring-2 ring-primary/40"
+                            : "!border-divider hover:!border-primary/60"
                         } ${
                           activeKind === "logos" || activeKind === "icons"
-                            ? "bg-content2/80 p-2"
-                            : "bg-content2/40"
+                            ? "p-2"
+                            : ""
                         }`}
                       >
                         <div className={`w-full ${aspectClass} relative flex items-center justify-center overflow-hidden`}>

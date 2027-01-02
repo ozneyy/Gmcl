@@ -17,6 +17,7 @@ import {
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { SourceBadge } from "@/components/ui/SourceBadge";
 import { GameMediaGallery } from "@/components/game/GameMediaGallery";
+import { GameSavesCard } from "@/components/game/GameSavesCard";
 import { ArtworkPickerModal } from "@/components/modals/ArtworkPickerModal";
 import { getSourceColor } from "@/lib/sourceColor";
 import { fetchSteamGameDetails, resolveGameHeroUrl } from "@/services/catalogApi";
@@ -73,6 +74,7 @@ export function GameDetailPage() {
   } = useAppStore();
   const [activeTab, setActiveTab] = useState("overview");
   const [mediaLoading, setMediaLoading] = useState(false);
+  const lastDetailsKeyRef = useRef<string | null>(null);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [installPathInput, setInstallPathInput] = useState("");
   const [exePathInput, setExePathInput] = useState("");
@@ -103,22 +105,28 @@ export function GameDetailPage() {
       setMediaLoading(false);
       return;
     }
-    const needsDetails = !game.description || game.screenshots === undefined;
+    const detailsKey = `${game.id}:${locale}`;
+    const needsMedia = game.screenshots === undefined;
+    const needsDetails =
+      !game.description || needsMedia || lastDetailsKeyRef.current !== detailsKey;
     if (!needsDetails) {
       setMediaLoading(false);
       return;
     }
     const controller = new AbortController();
-    setMediaLoading(game.screenshots === undefined);
+    setMediaLoading(needsMedia);
     void fetchSteamGameDetails(game.steamAppId, controller.signal)
       .then((patch) => {
-        if (patch) patchCatalogGame(game.id, patch);
+        if (!controller.signal.aborted && patch) {
+          lastDetailsKeyRef.current = detailsKey;
+          patchCatalogGame(game.id, patch);
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setMediaLoading(false);
       });
     return () => controller.abort();
-  }, [game?.id, game?.steamAppId, game?.description, game?.screenshots, patchCatalogGame]);
+  }, [game?.id, game?.steamAppId, locale, patchCatalogGame]);
 
   if (!game) return null;
 
@@ -391,15 +399,11 @@ export function GameDetailPage() {
       >
         <Tab key="overview" title={t("game.tab.overview")}>
           <div className="space-y-4 pt-2">
-            <GameMediaGallery
-              title={game.title}
-              screenshots={game.screenshots}
-              movies={game.movies}
-              loading={mediaLoading}
-            />
-
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <Card shadow="none" className="surface-card lg:col-span-5">
+              <Card
+                shadow="none"
+                className={`surface-card ${game.installed ? "lg:col-span-5" : "lg:col-span-12"}`}
+              >
                 <CardBody className="p-4 space-y-2.5">
                   <h2 className="text-sm font-semibold">{t("game.about")}</h2>
                   <p className="text-xs leading-relaxed text-default-500">
@@ -408,38 +412,47 @@ export function GameDetailPage() {
                 </CardBody>
               </Card>
 
-              <Card shadow="none" className="surface-card lg:col-span-7">
-              <CardBody className="p-4 space-y-3">
-                <h2 className="text-sm font-semibold">{t("game.sessionsWeek")}</h2>
-                <div className="h-[160px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart
-                      data={game.weeklyActivity}
-                      margin={{ top: 6, right: 8, left: -24, bottom: 0 }}
-                    >
-                      <defs>
-                        <linearGradient id="gameActGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={chartFillColor} stopOpacity={0.38} />
-                          <stop offset="95%" stopColor={palette.chartFillEnd} stopOpacity={0.03} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
-                      <XAxis dataKey="day" stroke={chartAxisColor} fontSize={11} tickLine={false} axisLine={false} />
-                      <YAxis stroke={chartAxisColor} fontSize={11} tickLine={false} axisLine={false} />
-                      <Tooltip contentStyle={chartTooltipStyle} />
-                      <Area
-                        type="monotone"
-                        dataKey="minutes"
-                        stroke={chartStrokeColor}
-                        strokeWidth={2}
-                        fill="url(#gameActGrad)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardBody>
-            </Card>
+              {game.installed && (
+                <Card shadow="none" className="surface-card lg:col-span-7">
+                  <CardBody className="p-4 space-y-3">
+                    <h2 className="text-sm font-semibold">{t("game.sessionsWeek")}</h2>
+                    <div className="h-[160px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart
+                          data={game.weeklyActivity}
+                          margin={{ top: 6, right: 8, left: -24, bottom: 0 }}
+                        >
+                          <defs>
+                            <linearGradient id="gameActGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="5%" stopColor={chartFillColor} stopOpacity={0.38} />
+                              <stop offset="95%" stopColor={palette.chartFillEnd} stopOpacity={0.03} />
+                            </linearGradient>
+                          </defs>
+                          <CartesianGrid strokeDasharray="3 3" stroke={chartGridColor} vertical={false} />
+                          <XAxis dataKey="day" stroke={chartAxisColor} fontSize={11} tickLine={false} axisLine={false} />
+                          <YAxis stroke={chartAxisColor} fontSize={11} tickLine={false} axisLine={false} />
+                          <Tooltip contentStyle={chartTooltipStyle} />
+                          <Area
+                            type="monotone"
+                            dataKey="minutes"
+                            stroke={chartStrokeColor}
+                            strokeWidth={2}
+                            fill="url(#gameActGrad)"
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </CardBody>
+                </Card>
+              )}
             </div>
+
+            <GameMediaGallery
+              title={game.title}
+              screenshots={game.screenshots}
+              movies={game.movies}
+              loading={mediaLoading}
+            />
           </div>
         </Tab>
 
@@ -536,53 +549,59 @@ export function GameDetailPage() {
         </Tab>
 
         <Tab key="files" title={t("game.tab.files")}>
-          <Card shadow="none" className="surface-card mt-2">
-            <CardBody className="p-4 space-y-3 text-xs">
-              <div className="surface-subcard rounded-xl p-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-default-500 mb-0.5">{t("game.installDir")}</div>
-                  <div className="font-mono text-foreground truncate">
-                    {game.installPath ?? t("library.notInstalled")}
-                  </div>
-                </div>
-                <FolderOpen weight="fill" size="1.3em" className={accentIconClass} />
-              </div>
-              <div className="surface-subcard rounded-xl p-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-default-500 mb-0.5">{t("game.mainExe")}</div>
-                  <div className="font-mono text-foreground truncate">
-                    {game.exePath ?? t("game.notConfigured")}
-                  </div>
-                </div>
-              </div>
-              {game.installed && (
+          <div className="space-y-4 pt-2">
+            <Card shadow="none" className="surface-card">
+              <CardBody className="p-4 space-y-3 text-xs">
                 <div className="surface-subcard rounded-xl p-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-foreground font-medium">
-                      {t("game.uninstall")}
-                    </div>
-                    <div className="text-default-500 text-[11px]">
-                      {t("game.uninstallDesc")}
+                    <div className="text-default-500 mb-0.5">{t("game.installDir")}</div>
+                    <div className="font-mono text-foreground truncate">
+                      {game.installPath ?? t("library.notInstalled")}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="flat"
-                    color="danger"
-                    className="shrink-0 font-medium"
-                    startContent={<Trash weight="fill" size="1em" />}
-                    onPress={() => {
-                      setDeleteFiles(false);
-                      setUninstallError(null);
-                      setUninstallModalOpen(true);
-                    }}
-                  >
-                    {t("game.uninstall")}
-                  </Button>
+                  <FolderOpen weight="fill" size="1.3em" className={accentIconClass} />
                 </div>
-              )}
-            </CardBody>
-          </Card>
+                <div className="surface-subcard rounded-xl p-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-default-500 mb-0.5">{t("game.mainExe")}</div>
+                    <div className="font-mono text-foreground truncate">
+                      {game.exePath ?? t("game.notConfigured")}
+                    </div>
+                  </div>
+                </div>
+                {game.installed && (
+                  <div className="surface-subcard rounded-xl p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-foreground font-medium">
+                        {t("game.uninstall")}
+                      </div>
+                      <div className="text-default-500 text-[11px]">
+                        {t("game.uninstallDesc")}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="flat"
+                      color="danger"
+                      className="shrink-0 font-medium"
+                      startContent={<Trash weight="fill" size="1em" />}
+                      onPress={() => {
+                        setDeleteFiles(false);
+                        setUninstallError(null);
+                        setUninstallModalOpen(true);
+                      }}
+                    >
+                      {t("game.uninstall")}
+                    </Button>
+                  </div>
+                )}
+              </CardBody>
+            </Card>
+
+            {game.installed && (
+              <GameSavesCard game={game} accentIconClass={accentIconClass} />
+            )}
+          </div>
         </Tab>
       </Tabs>
 
@@ -590,16 +609,23 @@ export function GameDetailPage() {
         isOpen={locationModalOpen}
         onOpenChange={setLocationModalOpen}
         size="md"
+        placement="center"
         backdrop="blur"
+        classNames={{
+          base: "surface-card text-foreground",
+          header: "border-b border-divider",
+          footer: "border-t border-divider",
+          closeButton: "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
+        }}
       >
-        <ModalContent className="surface-card">
+        <ModalContent>
           {(onClose) => (
             <>
-              <ModalHeader className="flex items-center gap-2 text-base">
+              <ModalHeader className="flex items-center gap-2 text-base font-semibold">
                 <FolderOpen weight="fill" size="1.15em" className={accentIconClass} />
                 {t("game.locationModalTitle", { title: game.title })}
               </ModalHeader>
-              <ModalBody className="space-y-3">
+              <ModalBody className="py-4 space-y-3">
                 <input
                   ref={exePickerRef}
                   type="file"
@@ -715,8 +741,9 @@ export function GameDetailPage() {
         backdrop="blur"
         classNames={{
           base: "surface-card text-foreground",
-          header: "border-b border-divider/60",
-          footer: "border-t border-divider/60",
+          header: "border-b border-divider",
+          footer: "border-t border-divider",
+          closeButton: "hover:bg-content2 text-default-500 hover:text-foreground transition-colors",
         }}
       >
         <ModalContent>
